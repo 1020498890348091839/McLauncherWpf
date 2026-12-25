@@ -1,0 +1,14 @@
+﻿# .NET build outputs
+bin/
+obj/
+
+# IDE
+.vs/
+*.user
+*.suo
+.idea/
+
+# 杂项
+*.log
+crash.log
+wnd.log
