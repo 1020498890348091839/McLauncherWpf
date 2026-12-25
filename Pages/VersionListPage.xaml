@@ -1,0 +1,72 @@
+<mc:PageBase x:Class="McLauncherWpf.Pages.VersionListPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="clr-namespace:McLauncherWpf"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+  <Grid Margin="24,20,24,20">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <TextBlock Grid.Row="0" Text="版本列表" Style="{StaticResource PageTitle}"/>
+
+    <!-- 筛选 + 刷新 -->
+    <Grid Grid.Row="1" Margin="0,14,0,12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="150"/>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+      <TextBlock Grid.Column="0" Text="筛选" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
+      <ComboBox x:Name="CmbFilter" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnFilterChanged">
+        <ComboBoxItem Content="全部"/>
+        <ComboBoxItem Content="Release"/>
+        <ComboBoxItem Content="Snapshot"/>
+        <ComboBoxItem Content="Old Beta"/>
+        <ComboBoxItem Content="Old Alpha"/>
+      </ComboBox>
+      <ui:Button Grid.Column="2" Content="刷新" Margin="12,0,0,0" Click="OnRefresh">
+        <ui:Button.Icon><ui:SymbolIcon Symbol="ArrowClockwise20"/></ui:Button.Icon>
+      </ui:Button>
+    </Grid>
+
+    <!-- 版本列表 -->
+    <ListBox x:Name="LstVersions" Grid.Row="2"
+             DisplayMemberPath="Display"
+             SelectionChanged="OnSelectionChanged"
+             VirtualizingStackPanel.IsVirtualizing="False"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+
+    <!-- 进度 -->
+    <Grid x:Name="GrpProgress" Grid.Row="3" Margin="0,12,0,0" Visibility="Collapsed">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <ProgressBar x:Name="Pgb" Height="6" Minimum="0" Maximum="100" Value="0"
+                   VerticalAlignment="Center"/>
+      <TextBlock x:Name="TxtPercent" Grid.Column="1" Text="0%" Margin="10,0,0,0"
+                 VerticalAlignment="Center" Style="{StaticResource SecondaryText}"/>
+    </Grid>
+
+    <!-- 状态 -->
+    <TextBlock x:Name="TxtStatus" Grid.Row="4" Text="选择版本后点击下载"
+               Style="{StaticResource BodyText}" MinHeight="20" Margin="0,12,0,0"/>
+
+    <!-- 底部操作 -->
+    <Grid Grid.Row="5" Margin="0,12,0,0">
+      <CheckBox x:Name="ChkAssets" Content="同时补全 assets" VerticalAlignment="Center"/>
+      <ui:Button x:Name="BtnDownload" Content="下载此版本" Appearance="Primary"
+                 HorizontalAlignment="Right" CornerRadius="8" Padding="20,10"
+                 Click="OnDownload">
+        <ui:Button.Icon><ui:SymbolIcon Symbol="ArrowDownload20"/></ui:Button.Icon>
+      </ui:Button>
+    </Grid>
+  </Grid>
+</mc:PageBase>

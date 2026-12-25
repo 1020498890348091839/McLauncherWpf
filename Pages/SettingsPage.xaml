@@ -1,0 +1,82 @@
+<mc:PageBase x:Class="McLauncherWpf.Pages.SettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="clr-namespace:McLauncherWpf"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="24,20,24,24">
+
+      <TextBlock Text="设置" Style="{StaticResource PageTitle}"/>
+      <TextBlock Text="改动会在离开输入框 / 切换选项时立即写入 config.json，下次启动自动恢复。"
+                 Style="{StaticResource SecondaryText}" Margin="0,6,0,0"/>
+
+      <!-- 路径 -->
+      <ui:Card Padding="16" Margin="0,18,0,0">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="游戏目录" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="TxtGameDir" Grid.Row="0" Grid.Column="1" Margin="0,6,0,12"
+                   VerticalAlignment="Center" LostFocus="OnPathChanged"/>
+          <ui:Button Grid.Row="0" Grid.Column="2" Content="浏览" Margin="10,6,0,12"
+                     VerticalAlignment="Center" Click="OnBrowseDir"/>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="Java 路径" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="TxtJava" Grid.Row="1" Grid.Column="1" Margin="0,0,0,6"
+                   VerticalAlignment="Center" LostFocus="OnPathChanged"
+                   ToolTip="留空则自动使用 JAVA_HOME / PATH 中的 java.exe"/>
+          <ui:Button Grid.Row="1" Grid.Column="2" Content="浏览" Margin="10,0,0,6"
+                     VerticalAlignment="Center" Click="OnBrowseJava"/>
+        </Grid>
+      </ui:Card>
+
+      <!-- 默认值 -->
+      <ui:Card Padding="16" Margin="0,12,0,0">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="默认内存" Style="{StaticResource FieldLabel}"/>
+          <ComboBox x:Name="CmbMem" Grid.Row="0" Grid.Column="1" Margin="0,6,0,12"
+                    Width="140" HorizontalAlignment="Left" SelectionChanged="OnOptionChanged">
+            <ComboBoxItem Content="1G"/><ComboBoxItem Content="2G"/>
+            <ComboBoxItem Content="3G"/><ComboBoxItem Content="4G"/>
+            <ComboBoxItem Content="6G"/><ComboBoxItem Content="8G"/>
+          </ComboBox>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="默认下载源" Style="{StaticResource FieldLabel}"/>
+          <ComboBox x:Name="CmbSrc" Grid.Row="1" Grid.Column="1" Margin="0,0,0,12"
+                    Width="140" HorizontalAlignment="Left" SelectionChanged="OnOptionChanged">
+            <ComboBoxItem Content="Official"/><ComboBoxItem Content="BMCLAPI"/>
+          </ComboBox>
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="深色模式" Style="{StaticResource FieldLabel}"/>
+          <ui:ToggleSwitch x:Name="TglDark" Grid.Row="2" Grid.Column="1"
+                           HorizontalAlignment="Left"
+                           OnContent="已开启深色" OffContent="已关闭深色"
+                           Checked="OnDarkChanged" Unchecked="OnDarkChanged"/>
+        </Grid>
+      </ui:Card>
+
+      <!-- 状态 -->
+      <TextBlock x:Name="TxtStatus" Text="就绪" Style="{StaticResource SecondaryText}"
+                 Margin="0,16,0,0" MinHeight="20"/>
+
+    </StackPanel>
+  </ScrollViewer>
+</mc:PageBase>
