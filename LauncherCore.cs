@@ -26,7 +26,8 @@ public sealed class MissingReport
 }
 
 /// <summary>
-/// 启动器核心逻辑：Java / classpath / 启动参数、资源检查、缺失扫描与 16 并发补全。
+/// 启动器核心逻辑：Java / classpath / 启动参数（含正版会话与日志重定向）、
+/// 资源检查、缺失扫描与并发补全。
 /// 启动页与下载页共用，状态和进度通过回调注入，内部不碰任何 UI 控件。
 /// </summary>
 public static class LauncherCore
@@ -97,7 +98,7 @@ public static class LauncherCore
         return string.Join(";", cp);
     }
 
-    public static string BuildArgs(string ver, string user, string mem)
+    public static string BuildArgs(string ver, string user, string mem, McSession? session = null)
     {
         var verJson = McHelper.VersionJsonPath(ver);
         if (!File.Exists(verJson))
@@ -122,27 +123,60 @@ public static class LauncherCore
         var mcDir = McHelper.McDir;
         var natives = McHelper.VersionNativesDir(ver);
         var assetsDir = Path.Combine(mcDir, "assets");
-        var uuid = McHelper.OfflineUuid(user);
+
+        // 正版：档案 id / 名 / token 来自会话；离线：MD5 OfflinePlayer UUID + 固定 token
+        var uuid = session != null ? session.Uuid : McHelper.OfflineUuid(user);
+        var name = session != null && !string.IsNullOrEmpty(session.Name) ? session.Name : user;
+        var userType = session != null ? "msa" : "legacy";
 
         var sb = new StringBuilder();
         sb.Append("-Xmx").Append(mem).Append(" -Xms512M");
+
+        // 额外 JVM 参数：进 -cp 之前
+        if (!string.IsNullOrWhiteSpace(AppConfig.JvmExtra))
+            sb.Append(' ').Append(AppConfig.JvmExtra.Trim());
+
         sb.Append(" -Djava.library.path=\"").Append(natives).Append('"');
         sb.Append(" -cp \"").Append(classpath).Append('"');
         sb.Append(' ').Append(mainClass);
-        sb.Append(" --username \"").Append(user).Append('"');
+        sb.Append(" --username \"").Append(name).Append('"');
         sb.Append(" --version \"").Append(ver).Append('"');
         sb.Append(" --gameDir \"").Append(mcDir).Append('"');
         sb.Append(" --assetsDir \"").Append(assetsDir).Append('"');
         sb.Append(" --assetIndex ").Append(assetId);
         sb.Append(" --uuid ").Append(uuid);
-        sb.Append(" --accessToken 0");
-        sb.Append(" --userType legacy");
+
+        if (session != null)
+        {
+            sb.Append(" --accessToken ").Append(session.McToken);
+            sb.Append(" --userType msa");
+            sb.Append(" --userProperties {}");
+        }
+        else
+        {
+            sb.Append(" --accessToken 0");
+            sb.Append(" --userType legacy");
+        }
+
         sb.Append(" --versionType ").Append(versionType);
+
+        // 额外游戏参数：mainClass 之后（标准游戏参数末尾）
+        if (!string.IsNullOrWhiteSpace(AppConfig.GameExtra))
+            sb.Append(' ').Append(AppConfig.GameExtra.Trim());
+
         return sb.ToString();
     }
 
-    /// <summary>校验并拉起 Minecraft 进程，返回给状态栏的说明文字。</summary>
-    public static string Launch(string ver, string user, string mem)
+    /// <summary>
+    /// 校验并拉起 Minecraft 进程，stdout/stderr 重定向到 logs/launcher-*.log，
+    /// 每行日志经 <paramref name="onOutput"/> 回传给状态栏（可为 null）。
+    /// 正版模式先确保 token 可用（过期自动续期），失败抛 <see cref="AuthException"/>。
+    /// </summary>
+    public static async Task<string> LaunchAsync(
+        string ver,
+        string user,
+        string mem,
+        Action<string>? onOutput = null)
     {
         if (!File.Exists(McHelper.VersionJsonPath(ver)))
             return $"缺少 {ver}.json，请先到「版本列表」页下载该版本";
@@ -151,19 +185,129 @@ public static class LauncherCore
         if (!File.Exists(java))
             return "找不到 java.exe，请在「设置」页指定 Java 路径或检查 JAVA_HOME";
 
-        var args = BuildArgs(ver, user, mem);
+        // 正版：token 过期则用 refresh_token 静默续期；未登录 / 续期失败抛 AuthException
+        McSession? session = null;
+        if (AppConfig.ActiveIsMsa)
+            session = await Auth.EnsureSessionAsync(onOutput, CancellationToken.None).ConfigureAwait(false);
+
+        var args = BuildArgs(ver, user, mem, session);
         if (string.IsNullOrEmpty(args))
             return "构建启动参数失败：classpath 或 version.json 有问题";
 
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = java,
-            Arguments = args,
-            WorkingDirectory = McHelper.McDir,
-            UseShellExecute = false
-        });
+        var logPath = OpenLogFile();
+        WriteLog($"=== 启动 {ver} / {user} / -Xmx{mem} ===");
+        WriteLog("java: " + java);
+        WriteLog("args: " + args);
 
-        return $"已启动 Minecraft（{ver} / {user} / -Xmx{mem} / {AppConfig.Src}）";
+        Process proc;
+        try
+        {
+            proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = java,
+                Arguments = args,
+                WorkingDirectory = McHelper.McDir,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            }) ?? throw new InvalidOperationException("Process.Start 返回 null");
+        }
+        catch (Exception ex)
+        {
+            return "启动进程失败: " + ex.Message;
+        }
+
+        HookGameLog(proc, onOutput);
+
+        var mode = session != null ? "正版" : "离线";
+        var msg = $"已启动 Minecraft（{mode} / {session?.Name ?? user} / -Xmx{mem} / {AppConfig.Src}）\n日志：{logPath}";
+
+        // Java 版本提示（仅提示不强制）
+        var ver121 = JavaScan.VersionHint(ver, JavaScan.ProbeVersion(java));
+        if (!string.IsNullOrEmpty(ver121))
+            msg += "\n" + ver121;
+
+        return msg;
+    }
+
+    // ================= 启动日志 =================
+    private static readonly object LogGate = new();
+    private static StreamWriter? _logWriter;
+
+    /// <summary>已启动的进程列表（防止重定向读取期间被 GC 回收）。</summary>
+    private static readonly List<Process> Launched = new();
+
+    private static string OpenLogFile()
+    {
+        var dir = Path.Combine(McHelper.McDir, "logs");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, $"launcher-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+
+        lock (LogGate)
+        {
+            try
+            {
+                _logWriter?.Dispose();
+            }
+            catch
+            {
+                /* 旧日志句柄关闭失败不阻断 */
+            }
+
+            try
+            {
+                var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+                _logWriter = new StreamWriter(fs, Encoding.UTF8) { AutoFlush = true };
+            }
+            catch
+            {
+                _logWriter = null; // 日志写不进去也不影响启动
+            }
+        }
+
+        return path;
+    }
+
+    private static void WriteLog(string line)
+    {
+        lock (LogGate)
+        {
+            try
+            {
+                _logWriter?.WriteLine($"[{DateTime.Now:HH:mm:ss}] {line}");
+            }
+            catch
+            {
+                /* 日志失败不影响游戏 */
+            }
+        }
+    }
+
+    private static void HookGameLog(Process p, Action<string>? onOutput)
+    {
+        void Handle(string? line)
+        {
+            if (line is null)
+                return;
+            WriteLog(line);
+            try
+            {
+                onOutput?.Invoke(line);
+            }
+            catch
+            {
+                /* 回调失败不影响游戏输出读取 */
+            }
+        }
+
+        p.OutputDataReceived += (_, e) => Handle(e.Data);
+        p.ErrorDataReceived += (_, e) => Handle(e.Data);
+        p.BeginOutputReadLine();
+        p.BeginErrorReadLine();
+
+        lock (Launched)
+            Launched.Add(p);
     }
 
     // ================= 资源检查 =================
@@ -384,7 +528,7 @@ public static class LauncherCore
 
             rounds++;
             var total = tasks.Count;
-            status?.Invoke($"待下载 {total} 个，16 并发...");
+            status?.Invoke($"待下载 {total} 个，{McHelper.EffectiveConcurrency} 并发...");
 
             var (o, f) = await McHelper.DownloadAllAsync(tasks, (done, curOk, curFail) =>
             {

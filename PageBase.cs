@@ -34,6 +34,17 @@ public abstract class PageBase : UserControl
     {
     }
 
+    /// <summary>
+    /// 带 Owner 的确认框：主窗口是无边框窗口，不指定 Owner 时 MessageBox 可能被压到窗口背后。
+    /// </summary>
+    protected static MessageBoxResult Confirm(string text, string title, MessageBoxImage image)
+    {
+        var owner = Application.Current?.MainWindow;
+        return owner is null
+            ? MessageBox.Show(text, title, MessageBoxButton.OKCancel, image)
+            : MessageBox.Show(owner, text, title, MessageBoxButton.OKCancel, image);
+    }
+
     /// <summary>进入忙碌状态；已有任务在跑时返回 false 并给出提示。</summary>
     protected bool TryBeginBusy(string busyMessage = "正在处理，请稍候")
     {

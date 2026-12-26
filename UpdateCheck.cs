@@ -1,0 +1,133 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Reflection;
+using System.Text.Json;
+
+namespace McLauncherWpf;
+
+/// <summary>
+/// 自动更新检查：请求 GitHub releases/latest 拿最新 tag，与程序集版本比较。
+/// 只提示 + 打开浏览器，不下载不安装；任何失败静默（返回 error 供按钮场景展示）。
+/// </summary>
+public static class UpdateCheck
+{
+    public const string RepoUrl = "https://github.com/1020498890348091839/McLauncherWpf";
+
+    private const string ApiUrl =
+        "https://api.github.com/repos/1020498890348091839/McLauncherWpf/releases/latest";
+
+    /// <summary>最近一次检查到的最新 tag。</summary>
+    public static string LatestTag = string.Empty;
+
+    /// <summary>是否存在新版本（启动时异步刷新）。</summary>
+    public static bool HasUpdate;
+
+    public static bool Checked;
+
+    public static string LastError = string.Empty;
+
+    /// <summary>当前程序集版本（x.y.z）。</summary>
+    public static string CurrentVersion
+    {
+        get
+        {
+            var v = typeof(UpdateCheck).Assembly.GetName().Version;
+            return v is null ? "1.0.0" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+        }
+    }
+
+    /// <summary>检查更新。网络 / 解析失败不抛异常，error 字段带原因。</summary>
+    public static async Task<(bool hasUpdate, string tag, string error)> CheckAsync()
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, ApiUrl);
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
+
+            using var resp = await McHelper.Http.SendAsync(req).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                Checked = true;
+                LastError = $"HTTP {(int)resp.StatusCode}";
+                return (false, string.Empty, LastError);
+            }
+
+            var body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(body);
+            var tag = doc.RootElement.TryGetProperty("tag_name", out var t)
+                ? t.GetString() ?? string.Empty
+                : string.Empty;
+
+            var hasUpdate = IsNewer(tag, CurrentVersion);
+
+            Checked = true;
+            LatestTag = tag;
+            HasUpdate = hasUpdate;
+            LastError = string.Empty;
+            return (hasUpdate, tag, string.Empty);
+        }
+        catch (Exception ex)
+        {
+            Checked = true;
+            LastError = ex.Message;
+            return (false, string.Empty, ex.Message);
+        }
+    }
+
+    /// <summary>用系统浏览器打开 releases 页面（只提示，不自动安装）。</summary>
+    public static void OpenReleases()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = RepoUrl + "/releases",
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            /* 打不开浏览器不阻断 */
+        }
+    }
+
+    /// <summary>tag 比当前版本新才提示（忽略 v 前缀与预发布后缀）。</summary>
+    private static bool IsNewer(string tag, string current)
+    {
+        var a = ParseVer(tag);
+        var b = ParseVer(current);
+        if (a.Length == 0 || b.Length == 0)
+            return false;
+
+        for (var i = 0; i < Math.Max(a.Length, b.Length); i++)
+        {
+            var x = i < a.Length ? a[i] : 0;
+            var y = i < b.Length ? b[i] : 0;
+            if (x != y)
+                return x > y;
+        }
+
+        return false;
+    }
+
+    private static int[] ParseVer(string s)
+    {
+        if (string.IsNullOrWhiteSpace(s))
+            return Array.Empty<int>();
+
+        s = s.Trim();
+        if (s.StartsWith('v') || s.StartsWith('V'))
+            s = s[1..];
+
+        var nums = new List<int>();
+        foreach (var part in s.Split('.', '-', '+', '_'))
+        {
+            if (int.TryParse(part, out var n))
+                nums.Add(n);
+            else
+                break;
+        }
+
+        return nums.ToArray();
+    }
+}

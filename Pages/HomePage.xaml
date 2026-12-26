@@ -11,8 +11,29 @@
       <TextBlock Text="Minecraft 启动器" Style="{StaticResource PageTitle}"/>
       <TextBlock x:Name="TxtSub" Margin="0,6,0,0" Style="{StaticResource SecondaryText}"/>
 
-      <!-- 卡片区：版本 / 用户名 / 内存 / 下载源 -->
+      <!-- 配置档：多账号 / 多套参数 -->
       <ui:Card Padding="16" Margin="0,18,0,0">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="76"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+
+          <TextBlock Grid.Column="0" Text="配置档" Style="{StaticResource FieldLabel}"/>
+          <ComboBox x:Name="CmbProfile" Grid.Column="1" Margin="0,0,10,0"
+                    VerticalAlignment="Center" SelectionChanged="OnProfileChanged"
+                    ToolTip="每个配置档保存独立的版本 / 用户名 / 内存 / 下载源 / 登录方式"/>
+          <ui:Button Grid.Column="2" x:Name="BtnProfileNew" Content="新建" Margin="0,0,8,0"
+                     VerticalAlignment="Center" Click="OnProfileNew"/>
+          <ui:Button Grid.Column="3" x:Name="BtnProfileDel" Content="删除"
+                     VerticalAlignment="Center" Click="OnProfileDel"/>
+        </Grid>
+      </ui:Card>
+
+      <!-- 卡片区：版本 / 用户名 / 内存 / 下载源 -->
+      <ui:Card Padding="16" Margin="0,12,0,0">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -49,6 +70,60 @@
             <ComboBoxItem Content="Official"/><ComboBoxItem Content="BMCLAPI"/>
           </ComboBox>
         </Grid>
+      </ui:Card>
+
+      <!-- 登录方式：离线 / 正版 -->
+      <ui:Card Padding="16" Margin="0,12,0,0">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="76"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+
+          <TextBlock Grid.Column="0" Text="登录方式" Style="{StaticResource FieldLabel}"/>
+          <ComboBox x:Name="CmbAuth" Grid.Column="1" Margin="0,0,10,0" MinWidth="104"
+                    VerticalAlignment="Center" SelectionChanged="OnAuthChanged"
+                    ToolTip="离线：本地生成 UUID；正版：Microsoft 设备码登录">
+            <ComboBoxItem Content="离线"/><ComboBoxItem Content="正版"/>
+          </ComboBox>
+          <ui:Button Grid.Column="2" x:Name="BtnLogin" Content="正版登录"
+                     VerticalAlignment="Center" Click="OnLoginClick"/>
+          <TextBlock x:Name="TxtAccount" Grid.Column="3" Margin="12,0,0,0"
+                     VerticalAlignment="Center" Style="{StaticResource SecondaryText}"/>
+        </Grid>
+      </ui:Card>
+
+      <!-- 设备码登录面板（轮询期间显示） -->
+      <ui:Card x:Name="GrpDevice" Padding="16" Margin="0,12,0,0" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock Text="正版登录（Microsoft 设备码）" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Style="{StaticResource SecondaryText}" Margin="0,6,0,0"
+                     Text="1. 点「打开验证页面」并在浏览器输入下方代码　2. 完成 Microsoft / Xbox 登录授权"/>
+
+          <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                    CornerRadius="6" Padding="16,8" VerticalAlignment="Center">
+              <TextBlock x:Name="TxtUserCode" Text="------" FontSize="22"
+                         FontWeight="SemiBold" FontFamily="Consolas"
+                         Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+            </Border>
+            <ui:Button Grid.Column="1" x:Name="BtnOpenUri" Content="打开验证页面"
+                       Margin="14,0,0,0" HorizontalAlignment="Left"
+                       VerticalAlignment="Center" Click="OnOpenUri"/>
+          </Grid>
+
+          <TextBlock x:Name="TxtUri" Text="" Margin="0,8,0,0" Style="{StaticResource SecondaryText}"/>
+          <TextBlock x:Name="TxtDeviceStatus" Text="" Margin="0,4,0,0"
+                     Style="{StaticResource SecondaryText}"/>
+          <ui:Button x:Name="BtnCancelDevice" Content="取消登录" Margin="0,10,0,0"
+                     HorizontalAlignment="Left" Click="OnCancelDevice"/>
+        </StackPanel>
       </ui:Card>
 
       <!-- 主按钮 + 次按钮 -->

@@ -15,7 +15,7 @@
     </Grid.RowDefinitions>
 
     <TextBlock Grid.Row="0" Text="下载" Style="{StaticResource PageTitle}"/>
-    <TextBlock Grid.Row="1" Text="扫描当前版本缺失的库、client.jar 与 assets，并用 16 并发补齐。"
+    <TextBlock Grid.Row="1" Text="扫描当前版本缺失的库、client.jar 与 assets，并按设置的并发补齐。"
                Style="{StaticResource SecondaryText}" Margin="0,6,0,0"/>
 
     <!-- 缺失统计 -->

@@ -10,10 +10,12 @@
       <TextBlock Text="改动会在离开输入框 / 切换选项时立即写入 config.json，下次启动自动恢复。"
                  Style="{StaticResource SecondaryText}" Margin="0,6,0,0"/>
 
-      <!-- 路径 -->
+      <!-- 路径与 Java -->
       <ui:Card Padding="16" Margin="0,18,0,0">
         <Grid>
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
@@ -29,19 +31,30 @@
           <ui:Button Grid.Row="0" Grid.Column="2" Content="浏览" Margin="10,6,0,12"
                      VerticalAlignment="Center" Click="OnBrowseDir"/>
 
-          <TextBlock Grid.Row="1" Grid.Column="0" Text="Java 路径" Style="{StaticResource FieldLabel}"/>
-          <TextBox x:Name="TxtJava" Grid.Row="1" Grid.Column="1" Margin="0,0,0,6"
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="Java" Style="{StaticResource FieldLabel}"/>
+          <ComboBox x:Name="CmbJava" Grid.Row="1" Grid.Column="1" Margin="0,0,10,10"
+                    VerticalAlignment="Center" SelectionChanged="OnJavaSelect"
+                    ToolTip="自动 = 按 JAVA_HOME → PATH → 内置路径回退"/>
+          <ui:Button Grid.Row="1" Grid.Column="2" Content="重新扫描" Margin="0,0,0,10"
+                     VerticalAlignment="Center" Click="OnJavaScan"/>
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="Java 路径" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="TxtJava" Grid.Row="2" Grid.Column="1" Margin="0,0,10,8"
                    VerticalAlignment="Center" LostFocus="OnPathChanged"
-                   ToolTip="留空则自动使用 JAVA_HOME / PATH 中的 java.exe"/>
-          <ui:Button Grid.Row="1" Grid.Column="2" Content="浏览" Margin="10,0,0,6"
+                   ToolTip="可手动输入 java.exe 完整路径，留空 = 自动"/>
+          <ui:Button Grid.Row="2" Grid.Column="2" Content="浏览" Margin="0,0,0,8"
                      VerticalAlignment="Center" Click="OnBrowseJava"/>
+
+          <TextBlock x:Name="TxtJavaHint" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                     Margin="0,0,0,4" Style="{StaticResource SecondaryText}"/>
         </Grid>
       </ui:Card>
 
-      <!-- 默认值 -->
+      <!-- 默认值与账号 -->
       <ui:Card Padding="16" Margin="0,12,0,0">
         <Grid>
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -65,11 +78,150 @@
             <ComboBoxItem Content="Official"/><ComboBoxItem Content="BMCLAPI"/>
           </ComboBox>
 
-          <TextBlock Grid.Row="2" Grid.Column="0" Text="深色模式" Style="{StaticResource FieldLabel}"/>
-          <ui:ToggleSwitch x:Name="TglDark" Grid.Row="2" Grid.Column="1"
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="登录方式" Style="{StaticResource FieldLabel}"/>
+          <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,4,0,12">
+            <ComboBox x:Name="CmbAuth" MinWidth="110" VerticalAlignment="Center"
+                      SelectionChanged="OnAuthOption"
+                      ToolTip="作用于当前激活的配置档；正版登录在启动页完成">
+              <ComboBoxItem Content="离线"/><ComboBoxItem Content="正版"/>
+            </ComboBox>
+            <TextBlock Text="正版登录请到「启动」页点「正版登录」" Margin="12,0,0,0"
+                       VerticalAlignment="Center" Style="{StaticResource SecondaryText}"/>
+          </StackPanel>
+
+          <TextBlock Grid.Row="3" Grid.Column="0" Text="client_id" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="TxtClientId" Grid.Row="3" Grid.Column="1" Margin="0,0,0,4"
+                   LostFocus="OnPathChanged"
+                   ToolTip="Microsoft Azure 应用的 client_id（设备码登录用）。留空时点正版登录会提示先来这里填写。"/>
+        </Grid>
+      </ui:Card>
+
+      <!-- 下载：并发 / 限速 -->
+      <ui:Card Padding="16" Margin="0,12,0,0">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="下载并发" Style="{StaticResource FieldLabel}"/>
+          <Slider x:Name="SldConc" Grid.Row="0" Grid.Column="1" Margin="0,10,12,12"
+                  Minimum="1" Maximum="32" Value="16" TickFrequency="1"
+                  IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                  ValueChanged="OnConcChanged"
+                  ToolTip="同时下载的文件数；未赞助上限 8，赞助后最高 32"/>
+          <TextBlock x:Name="TxtConcVal" Grid.Row="0" Grid.Column="2" Margin="0,0,0,12"
+                     MinWidth="56" TextAlignment="Right" VerticalAlignment="Center"
+                     Style="{StaticResource FieldLabel}"/>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="限速" Style="{StaticResource FieldLabel}"/>
+          <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,4">
+            <TextBox x:Name="TxtLimitKB" Width="90" VerticalAlignment="Center"
+                     LostFocus="OnPathChanged"
+                     ToolTip="0 = 不限速，例如填 2048 限制为 2 MB/s"/>
+            <TextBlock Text="KB/s（0 = 不限速）" Margin="10,0,0,0"
+                       VerticalAlignment="Center" Style="{StaticResource SecondaryText}"/>
+          </StackPanel>
+        </Grid>
+      </ui:Card>
+
+      <!-- 额外启动参数 -->
+      <ui:Card Padding="16" Margin="0,12,0,0">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="额外 JVM 参数" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="TxtJvmExtra" Grid.Row="0" Grid.Column="1" Margin="0,6,0,12"
+                   LostFocus="OnPathChanged"
+                   ToolTip="插在 -Xmx 之后、-cp 之前，例如 -XX:+UseG1GC"/>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="额外游戏参数" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="TxtGameExtra" Grid.Row="1" Grid.Column="1" Margin="0,0,0,4"
+                   LostFocus="OnPathChanged"
+                   ToolTip="追加在游戏参数末尾，例如 --demo"/>
+        </Grid>
+      </ui:Card>
+
+      <!-- 日志 -->
+      <ui:Card Padding="16" Margin="0,12,0,0">
+        <StackPanel>
+          <TextBlock Text="启动日志" Style="{StaticResource SectionTitle}"/>
+          <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+            <ui:Button x:Name="BtnLogView" Content="查看 / 刷新日志" Padding="18,9"
+                       CornerRadius="8" Click="OnLogView"/>
+            <ui:Button x:Name="BtnLogClear" Content="清空日志" Margin="10,0,0,0"
+                       Padding="18,9" CornerRadius="8" Click="OnLogClear"/>
+          </StackPanel>
+          <TextBlock Text="日志写在 .minecraft/logs/launcher-*.log，只保存在本地，不会上传。"
+                     Margin="0,8,0,6" Style="{StaticResource SecondaryText}"/>
+          <TextBox x:Name="TxtLogView" Height="150" IsReadOnly="True"
+                   AcceptsReturn="True" TextWrapping="NoWrap"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                   FontFamily="Consolas" FontSize="12"
+                   Text="点击「查看 / 刷新日志」加载最新启动日志"/>
+        </StackPanel>
+      </ui:Card>
+
+      <!-- 主题 -->
+      <ui:Card Padding="16" Margin="0,12,0,0">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="深色模式" Style="{StaticResource FieldLabel}"/>
+          <ui:ToggleSwitch x:Name="TglDark" Grid.Row="0" Grid.Column="1"
                            HorizontalAlignment="Left"
                            OnContent="已开启深色" OffContent="已关闭深色"
                            Checked="OnDarkChanged" Unchecked="OnDarkChanged"/>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="强调色" Style="{StaticResource FieldLabel}"/>
+          <ComboBox x:Name="CmbAccent" Grid.Row="1" Grid.Column="1" Margin="0,6,0,12"
+                    Width="150" HorizontalAlignment="Left" SelectionChanged="OnAccentChanged"
+                    ToolTip="赞助后可自定义强调色">
+            <ComboBoxItem Content="默认(系统)"/>
+            <ComboBoxItem Content="蓝"/><ComboBoxItem Content="紫"/>
+            <ComboBoxItem Content="绿"/><ComboBoxItem Content="橙"/>
+            <ComboBoxItem Content="粉"/>
+          </ComboBox>
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="背景类型" Style="{StaticResource FieldLabel}"/>
+          <ComboBox x:Name="CmbBackdrop" Grid.Row="2" Grid.Column="1" Margin="0,0,0,12"
+                    Width="150" HorizontalAlignment="Left" SelectionChanged="OnBackdropChanged"
+                    ToolTip="Mica / Acrylic 为系统材质；纯色由启动器自绘底色">
+            <ComboBoxItem Content="Mica"/><ComboBoxItem Content="Acrylic"/>
+            <ComboBoxItem Content="纯色"/>
+          </ComboBox>
+
+          <TextBlock Grid.Row="3" Grid.Column="0" Text="背景图" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="TxtBgImage" Grid.Row="3" Grid.Column="1" Margin="0,0,10,4"
+                   LostFocus="OnBgPathChanged"
+                   ToolTip="可选；设置了背景图会覆盖 Mica（图 + 主题底色保证文字清晰）"/>
+          <ui:Button x:Name="BtnBgBrowse" Grid.Row="3" Grid.Column="2" Content="浏览" Margin="0,0,8,4"
+                     VerticalAlignment="Center" Click="OnBgBrowse"/>
+          <ui:Button x:Name="BtnBgClear" Grid.Row="3" Grid.Column="3" Content="清除" Margin="0,0,0,4"
+                     VerticalAlignment="Center" Click="OnBgClear"/>
         </Grid>
       </ui:Card>
 

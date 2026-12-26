@@ -112,11 +112,15 @@
     </Style>
   </ui:FluentWindow.Resources>
 
-  <Grid>
+  <Grid x:Name="RootGrid">
     <Grid.RowDefinitions>
       <RowDefinition Height="42"/>
       <RowDefinition Height="*"/>
     </Grid.RowDefinitions>
+
+    <!-- 自定义背景图：铺在标题栏与内容之下，压在纯色底之上（Opacity 做遮罩保证文字清晰） -->
+    <Image x:Name="BgImage" Grid.RowSpan="2" Stretch="UniformToFill" Opacity="0.4"
+           Visibility="Collapsed" IsHitTestVisible="False"/>
 
     <!-- ================= 自绘标题栏 ================= -->
     <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="OnTitleBarDown">
@@ -221,6 +225,15 @@
             <ui:SymbolIcon Symbol="ArrowDownload20" FontSize="15" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
             <TextBlock Text="下载" Margin="10,0,0,0" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+          </StackPanel>
+        </ListBoxItem>
+
+        <ListBoxItem Tag="mods">
+          <StackPanel Orientation="Horizontal">
+            <ui:SymbolIcon Symbol="Cube20" FontSize="15" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+            <TextBlock Text="Mods" Margin="10,0,0,0" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
           </StackPanel>
         </ListBoxItem>

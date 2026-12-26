@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using McLauncherWpf.Pages;
 using Wpf.Ui.Controls;
 
@@ -36,6 +38,7 @@ public partial class MainWindow : FluentWindow
     private HomePage? _home;
     private VersionListPage? _versions;
     private DownloadPage? _download;
+    private ModsPage? _mods;
     private SettingsPage? _settings;
     private AboutPage? _about;
 
@@ -45,10 +48,15 @@ public partial class MainWindow : FluentWindow
 
         // 标题栏开关与设置页开关都走 ThemeMgr，保证两处状态一致
         ThemeMgr.Changed += OnThemeChanged;
+        ThemeMgr.CustomChanged += OnCustomThemeChanged;
         ThemeMgr.Apply(AppConfig.Dark);
+        OnCustomThemeChanged();
 
         // 首次选中「启动」会触发 OnNavChanged，把启动页装进 Host
         Nav.SelectedIndex = 0;
+
+        // 启动时异步检查更新（失败静默，结果在关于页 / 首页副标题提示）
+        _ = UpdateCheck.CheckAsync();
     }
 
     // ================= 页面切换 =================
@@ -66,6 +74,7 @@ public partial class MainWindow : FluentWindow
             "home" => _home ??= new HomePage(),
             "versions" => _versions ??= new VersionListPage(),
             "download" => _download ??= new DownloadPage(),
+            "mods" => _mods ??= new ModsPage(),
             "settings" => _settings ??= new SettingsPage(),
             "about" => _about ??= new AboutPage(),
             _ => null
@@ -112,6 +121,48 @@ public partial class MainWindow : FluentWindow
         ThemeMgr.Apply(dark);
         AppConfig.Dark = dark;
         AppConfig.Save();
+    }
+
+    /// <summary>强调色 / 背景类型 / 背景图配置变化：重挂 backdrop 与背景图。</summary>
+    private void OnCustomThemeChanged()
+    {
+        if (RootGrid is null || BgImage is null)
+            return;
+
+        var backdrop = ThemeMgr.ResolveBackdrop();
+        WindowBackdropType = backdrop;
+
+        // 背景图：有效才显示，加载失败回退为纯色
+        var img = AppConfig.ThemeBgImage;
+        if (!string.IsNullOrWhiteSpace(img) && File.Exists(img))
+        {
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.UriSource = new Uri(Path.GetFullPath(img));
+                bmp.EndInit();
+                BgImage.Source = bmp;
+                BgImage.Visibility = Visibility.Visible;
+            }
+            catch
+            {
+                BgImage.Source = null;
+                BgImage.Visibility = Visibility.Collapsed;
+            }
+        }
+        else
+        {
+            BgImage.Source = null;
+            BgImage.Visibility = Visibility.Collapsed;
+        }
+
+        // backdrop 关闭（纯色 / 背景图）时窗口自己铺主题底色，否则透明露出桌面
+        if (backdrop == Wpf.Ui.Controls.WindowBackdropType.None)
+            RootGrid.SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        else
+            RootGrid.Background = null;
     }
 
     // ================= 标题栏 =================

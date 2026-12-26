@@ -20,8 +20,15 @@ internal static class McHelper
     /// <summary>当前游戏目录。必须是属性而不是 const，设置页才能改。</summary>
     public static string McDir { get; set; } = DefaultMcDir;
 
-    /// <summary>并发度。</summary>
-    public const int Concurrency = 16;
+    /// <summary>默认并发度（配置缺省时使用）。</summary>
+    public const int DefaultConcurrency = 16;
+
+    /// <summary>
+    /// 当前生效的下载并发：读 config.json 的 downloadConcurrency，
+    /// 赞助前最多 8，赞助后最高 32。
+    /// </summary>
+    public static int EffectiveConcurrency =>
+        Math.Clamp(AppConfig.DownloadConcurrency, 1, AppConfig.MaxConcurrency);
 
     /// <summary>
     /// 全局共享 HttpClient，避免频繁建连。
@@ -106,17 +113,89 @@ internal static class McHelper
     }
 
     /// <summary>异步下载单个文件，流式写盘（不整包进内存）。</summary>
-    public static async Task DownloadFileAsync(string url, string dest)
+    public static Task DownloadFileAsync(string url, string dest) =>
+        DownloadFileAsync(url, dest, null, CancellationToken.None);
+
+    /// <summary>带令牌桶限速的异步下载；limiter 为 null 时不限速。</summary>
+    private static async Task DownloadFileAsync(
+        string url,
+        string dest,
+        RateLimiter? limiter,
+        CancellationToken ct)
     {
-        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
-        using var src = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var fs = File.Create(dest);
-        await src.CopyToAsync(fs, 81920).ConfigureAwait(false);
+
+        if (limiter is null)
+        {
+            await src.CopyToAsync(fs, 81920, ct).ConfigureAwait(false);
+            return;
+        }
+
+        // 分块下载：每块先按令牌桶扣量，不足则等待，实现整体限速
+        var buf = new byte[81920];
+        int read;
+        while ((read = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+        {
+            await limiter.ConsumeAsync(read, ct).ConfigureAwait(false);
+            await fs.WriteAsync(buf.AsMemory(0, read), ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
-    /// 16 并发批量下载。每 <paramref name="every"/> 个文件（以及最后一个）回调一次进度。
+    /// 简单令牌桶限速：每秒补充 limitKB*1024 字节（最多攒 1 秒的量），
+    /// 下载块按大小消耗，不足则 sleep 到补足。
+    /// </summary>
+    private sealed class RateLimiter
+    {
+        private readonly long _bps;
+        private readonly long _capacity;
+        private long _tokens;
+        private long _lastTick = Environment.TickCount64;
+        private readonly object _gate = new();
+
+        public RateLimiter(int limitKB)
+        {
+            _bps = Math.Max(1, limitKB) * 1024L;
+            _capacity = _bps;
+            _tokens = _capacity;
+        }
+
+        public async Task ConsumeAsync(int bytes, CancellationToken ct)
+        {
+            if (_bps <= 0)
+                return;
+
+            while (true)
+            {
+                int waitMs;
+                lock (_gate)
+                {
+                    var now = Environment.TickCount64;
+                    var elapsedMs = now - _lastTick;
+                    _lastTick = now;
+                    _tokens = Math.Min(_capacity, _tokens + elapsedMs * _bps / 1000);
+
+                    if (_tokens >= bytes)
+                    {
+                        _tokens -= bytes;
+                        return;
+                    }
+
+                    var deficit = bytes - _tokens;
+                    waitMs = Math.Max(20, (int)(deficit * 1000 / _bps));
+                }
+
+                await Task.Delay(waitMs, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 批量并发下载：并发度读配置（赞助前上限 8），限速 KB/s > 0 时启用令牌桶。
+    /// 每 <paramref name="every"/> 个文件（以及最后一个）回调一次进度。
     /// 回调可能在线程池线程触发，调用方负责切换到 UI 线程。
     /// </summary>
     /// <returns>(成功数, 失败数)</returns>
@@ -130,7 +209,11 @@ internal static class McHelper
             return (0, 0);
 
         int ok = 0, fail = 0, done = 0;
-        using var sem = new SemaphoreSlim(Concurrency);
+        var conc = EffectiveConcurrency;
+        var limiter = AppConfig.DownloadLimitKB > 0
+            ? new RateLimiter(AppConfig.DownloadLimitKB)
+            : null;
+        using var sem = new SemaphoreSlim(conc);
         var workers = new List<Task>(total);
 
         foreach (var (url, dest) in tasks)
@@ -144,7 +227,7 @@ internal static class McHelper
                     if (!string.IsNullOrEmpty(dir))
                         Directory.CreateDirectory(dir);
 
-                    await DownloadFileAsync(url, dest).ConfigureAwait(false);
+                    await DownloadFileAsync(url, dest, limiter, CancellationToken.None).ConfigureAwait(false);
                     Interlocked.Increment(ref ok);
                 }
                 catch
