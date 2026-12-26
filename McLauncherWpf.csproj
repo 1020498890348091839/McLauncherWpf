@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- 当前版本：UpdateCheck 优先读 AssemblyInformationalVersion，由 <Version> 生成 -->
+    <Version>1.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

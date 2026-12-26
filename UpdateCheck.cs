@@ -26,12 +26,26 @@ public static class UpdateCheck
 
     public static string LastError = string.Empty;
 
-    /// <summary>当前程序集版本（x.y.z）。</summary>
+    /// <summary>
+    /// 当前程序版本（x.y.z）。优先读 AssemblyInformationalVersion（由 csproj &lt;Version&gt; 生成），
+    /// 没有时退回 AssemblyVersion（Major.Minor.Build），再没有则视为 1.0.0。
+    /// </summary>
     public static string CurrentVersion
     {
         get
         {
-            var v = typeof(UpdateCheck).Assembly.GetName().Version;
+            var asm = typeof(UpdateCheck).Assembly;
+
+            var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(info))
+            {
+                // 去掉 "+commit" 构建元数据，只保留 x.y.z（预发布后缀由 IsNewer 统一忽略）
+                var ver = info.Split('+')[0].Trim();
+                if (ver.Length > 0)
+                    return ver;
+            }
+
+            var v = asm.GetName().Version;
             return v is null ? "1.0.0" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
         }
     }
