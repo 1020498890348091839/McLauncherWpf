@@ -39,7 +39,7 @@ McLauncherWpf 是一个用 .NET 11 + WPF + WPF-UI 编写的 Windows 桌面 Minec
 
 ## 3. 界面截图
 
-> 截图待补，欢迎提交 PR 补充 `docs/` 目录下的图片。
+> 截图为 v1.0.0 实际运行界面（深色主题，1000×660），欢迎提交 PR 补充更多 `docs/` 图片。
 
 ![主界面](docs/screenshot-home.png)
 
