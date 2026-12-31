@@ -13,7 +13,9 @@
           <TextBlock Text="McLauncher" FontSize="20" FontWeight="SemiBold"
                      Style="{StaticResource BodyText}"/>
           <TextBlock x:Name="TxtVersion" Text="Minecraft 启动器　·　版本 1.0.0"
-                     Style="{StaticResource SecondaryText}" Margin="0,6,0,0"/>
+                     Style="{StaticResource SecondaryText}" Margin="0,6,0,0"
+                     Cursor="Hand" MouseLeftButtonDown="OnVersionClick"
+                     ToolTip="连续点击 5 次可打开开发者工具（需开发者模式）"/>
         </StackPanel>
       </ui:Card>
 
@@ -25,6 +27,14 @@
           <TextBlock Text="· BMCLAPI / 官方双源下载，并发与限速可调，清单失败自动回退"
                      Style="{StaticResource BodyText}" Margin="0,4,0,0"/>
           <TextBlock Text="· 离线 / 正版（Microsoft 设备码）登录，多配置档，支持自定义 Java 与启动参数"
+                     Style="{StaticResource BodyText}" Margin="0,4,0,0"/>
+          <TextBlock Text="· 正版已通过 Mojang AppID 审批（2026-12-28），流程验证至 login_with_xbox；未购买账号 404 会明确提示并保持离线"
+                     Style="{StaticResource BodyText}" Margin="0,4,0,0"/>
+          <TextBlock Text="· 第三方皮肤站（Yggdrasil）登录，authlib-injector 自动下载并注入"
+                     Style="{StaticResource BodyText}" Margin="0,4,0,0"/>
+          <TextBlock Text="· access_token / refresh_token 用 Windows DPAPI（当前用户）加密后写入 config.json"
+                     Style="{StaticResource BodyText}" Margin="0,4,0,0"/>
+          <TextBlock Text="· client_id 是公共客户端标识、不是密钥，公共客户端也没有 client_secret，可放心明文保存"
                      Style="{StaticResource BodyText}" Margin="0,4,0,0"/>
         </StackPanel>
       </ui:Card>
@@ -58,12 +68,18 @@
           <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
             <ui:Button x:Name="BtnShowCode" Content="输入赞助码" Padding="16,9"
                        CornerRadius="8" Click="OnShowCode"/>
+            <ui:Button x:Name="BtnImportTxt" Content="导入 .txt" Margin="10,0,0,0"
+                       Padding="16,9" CornerRadius="8" Click="OnImportTxt"
+                       ToolTip="从文本文件第一行读取激活码"/>
+            <ui:Button x:Name="BtnBrowserVerify" Content="浏览器验证激活" Margin="10,0,0,0"
+                       Padding="16,9" CornerRadius="8" Click="OnBrowserVerify"
+                       ToolTip="在本机浏览器完成激活码验证（127.0.0.1 回环，5 分钟有效）"/>
           </StackPanel>
 
           <StackPanel x:Name="GrpCode" Orientation="Horizontal" Margin="0,10,0,0"
                       Visibility="Collapsed">
             <TextBox x:Name="TxtSponsorCode" Width="220" VerticalAlignment="Center"
-                     ToolTip="输入赞助码后点激活，例如 MCLAUNCHER-SPONSOR"/>
+                     ToolTip="输入激活码（MCL- 开头）后点激活；MCLAUNCHER-SPONSOR 仅作开发兜底"/>
             <ui:Button x:Name="BtnSponsorOk" Content="激活" Margin="10,0,0,0"
                        Padding="16,9" CornerRadius="8" Click="OnSponsorOk"/>
           </StackPanel>
@@ -88,6 +104,9 @@
           </StackPanel>
         </StackPanel>
       </ui:Card>
+
+      <TextBlock x:Name="TxtAboutStatus" Text="" Style="{StaticResource SecondaryText}"
+                 Margin="0,10,0,0" MinHeight="18"/>
 
       <TextBlock Text="Minecraft 是 Mojang AB 的商标。本项目与 Mojang / Microsoft 无关。"
                  Style="{StaticResource SecondaryText}" Margin="0,16,0,0"/>

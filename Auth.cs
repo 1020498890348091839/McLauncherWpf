@@ -54,6 +54,14 @@ public static class Auth
     /// </summary>
     public const string DefaultClientId = "";
 
+    /// <summary>
+    /// /minecraft/profile 返回 404 时的明确文案：账号未购买 / 未激活 Minecraft Java 版。
+    /// 此时绝不保存 token、不切到正版模式（调用方据 <see cref="AuthException.Message"/>
+    /// 是否等于本常量回退到离线）。
+    /// </summary>
+    public const string MsgNoMcProfile =
+        "该 Microsoft 账号未拥有 Minecraft Java 版（未购买或未激活档案）";
+
     private const string DeviceCodeUrl =
         "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
 
@@ -316,8 +324,7 @@ public static class Auth
             var profBody = await profResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
             if (profResp.StatusCode == System.Net.HttpStatusCode.NotFound)
-                throw new AuthException("角色档案获取",
-                    "该账号没有 Minecraft 正版档案（404，可能未购买或档案尚未创建）");
+                throw new AuthException("角色档案获取", MsgNoMcProfile);
 
             if (!profResp.IsSuccessStatusCode)
                 throw new AuthException("角色档案获取",

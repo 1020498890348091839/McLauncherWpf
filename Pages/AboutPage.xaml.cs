@@ -1,21 +1,53 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace McLauncherWpf.Pages;
 
 /// <summary>关于页：版本信息、赞助支持（状态与赞助码兑换）、更新检查。</summary>
 public partial class AboutPage : PageBase
 {
-    /// <summary>赞助码（简单校验，存 config.json sponsor=true 解锁全部）。</summary>
-    private const string SponsorCodeOk = "MCLAUNCHER-SPONSOR";
+    // 激活码白名单见 SponsorStore（sponsor_hashes.txt），校验统一走 Activation.ValidateAsync
+
+    /// <summary>版本号连点计数（5 次打开开发者工具）。</summary>
+    private int _verClicks;
+
+    private long _verClickAt;
 
     public AboutPage() => InitializeComponent();
+
+    protected override TextBlock? StatusBlock => TxtAboutStatus;
 
     public override void OnActivated()
     {
         TxtVersion.Text = $"Minecraft 启动器　·　版本 {UpdateCheck.CurrentVersion}";
         UpdateSponsorStatus();
         UpdateUpdateStatus();
+    }
+
+    // ================= 开发者工具入口 =================
+    private void OnVersionClick(object sender, MouseButtonEventArgs e)
+    {
+        var now = Environment.TickCount64;
+        if (now - _verClickAt > 2000)
+            _verClicks = 0;
+        _verClickAt = now;
+        _verClicks++;
+
+        if (_verClicks < 5)
+            return;
+
+        _verClicks = 0;
+
+        if (!DevTools.Enabled)
+        {
+            SetStatus("需以开发者模式启动（MCLAUNCHER_DEV=1、Dev 命名 exe 或 DEBUG 构建）");
+            return;
+        }
+
+        SetStatus("已打开开发者工具（设置页底部）");
+        DevTools.Log("关于页版本号连点 5 次，打开 dev 面板");
+        MainWindow.OpenDevTools();
     }
 
     // ================= 赞助 =================
@@ -33,20 +65,103 @@ public partial class AboutPage : PageBase
         TxtSponsorCode.Focus();
     }
 
-    private void OnSponsorOk(object sender, RoutedEventArgs e)
+    private async void OnSponsorOk(object sender, RoutedEventArgs e) =>
+        await ApplyCodeAsync(TxtSponsorCode.Text.Trim());
+
+    /// <summary>
+    /// 统一激活码处理：apiBaseUrl 非空先问服务端，失败回退本地白名单；
+    /// 校验通过后只写 sponsor 与 DPAPI 加密的激活码哈希（sponsorHash），不保存激活码明文。
+    /// </summary>
+    private async Task ApplyCodeAsync(string code)
     {
-        var code = TxtSponsorCode.Text.Trim();
-        if (string.Equals(code, SponsorCodeOk, StringComparison.OrdinalIgnoreCase))
+        SetStatus("激活码校验中...");
+        try
         {
-            AppConfig.Sponsor = true;
-            AppConfig.SponsorCode = code;
-            AppConfig.Save();
+            var (ok, msg) = await Activation.ValidateAsync(code);
+            if (!ok)
+            {
+                TxtSponsorStatus.Text = msg;
+                SetStatus(msg);
+                return;
+            }
+
             UpdateSponsorStatus();
             TxtSponsorStatus.Text += "　（赞助码已激活）";
+            SetStatus("激活成功");
         }
-        else
+        catch (OperationCanceledException)
         {
-            TxtSponsorStatus.Text = "赞助码无效，请核对后重试";
+            SetStatus("激活码校验超时，请稍后重试");
+        }
+        catch (Exception ex)
+        {
+            TxtSponsorStatus.Text = "激活校验失败：" + ex.Message;
+            SetStatus("激活校验失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>从 .txt 第一行导入激活码（保留的既有入口）。</summary>
+    private async void OnImportTxt(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "导入激活码文件",
+            Filter = "文本文件|*.txt|所有文件|*.*"
+        };
+
+        if (dlg.ShowDialog() != true)
+            return;
+
+        try
+        {
+            var code = System.IO.File.ReadLines(dlg.FileName)
+                .Select(l => l.Trim())
+                .FirstOrDefault(l => l.Length > 0) ?? string.Empty;
+
+            if (code.Length == 0)
+            {
+                TxtSponsorStatus.Text = "文件里没有可用的激活码";
+                return;
+            }
+
+            await ApplyCodeAsync(code);
+        }
+        catch (Exception ex)
+        {
+            TxtSponsorStatus.Text = "读取文件失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>浏览器回环验证激活（127.0.0.1 + 一次性 nonce + 5 分钟超时）。</summary>
+    private async void OnBrowserVerify(object sender, RoutedEventArgs e)
+    {
+        if (BrowserActivate.Running)
+        {
+            SetStatus("已有浏览器验证在进行中，请先完成或等待超时");
+            return;
+        }
+
+        BtnBrowserVerify.IsEnabled = false;
+        SetStatus("正在启动本地验证服务...");
+
+        try
+        {
+            var (ok, msg) = await BrowserActivate.RunAsync(SetStatus);
+            SetStatus(msg);
+
+            if (ok)
+            {
+                UpdateSponsorStatus();
+                TxtSponsorStatus.Text += "　（浏览器验证激活）";
+            }
+        }
+        catch (Exception ex)
+        {
+            SetStatus("浏览器验证失败：" + ex.Message);
+        }
+        finally
+        {
+            BtnBrowserVerify.IsEnabled = true;
         }
     }
 
@@ -62,9 +177,11 @@ public partial class AboutPage : PageBase
             return;
         }
 
+        var note = string.IsNullOrEmpty(UpdateCheck.Note) ? string.Empty : $"　（{UpdateCheck.Note}）";
+
         if (UpdateCheck.LastError.Length > 0)
         {
-            TxtUpdateStatus.Text = $"当前版本 {current} · 检查更新失败：{UpdateCheck.LastError}（可重试）";
+            TxtUpdateStatus.Text = $"当前版本 {current} · 检查更新失败：{UpdateCheck.LastError}（可重试）" + note;
             BtnOpenReleases.Visibility = Visibility.Collapsed;
             return;
         }
@@ -72,14 +189,14 @@ public partial class AboutPage : PageBase
         if (UpdateCheck.HasUpdate)
         {
             TxtUpdateStatus.Text =
-                $"发现新版本 {UpdateCheck.LatestTag}（当前 {current}），点右侧打开 Releases 页面查看";
+                $"发现新版本 {UpdateCheck.LatestTag}（当前 {current}），点右侧打开 Releases 页面查看" + note;
             BtnOpenReleases.Visibility = Visibility.Visible;
         }
         else
         {
-            TxtUpdateStatus.Text = string.IsNullOrEmpty(UpdateCheck.LatestTag)
+            TxtUpdateStatus.Text = (string.IsNullOrEmpty(UpdateCheck.LatestTag)
                 ? $"当前版本 {current} · 未取到最新版本信息"
-                : $"已是最新版本（{UpdateCheck.LatestTag}，当前 {current}）";
+                : $"已是最新版本（{UpdateCheck.LatestTag}，当前 {current}）") + note;
             BtnOpenReleases.Visibility = Visibility.Collapsed;
         }
     }

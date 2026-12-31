@@ -132,6 +132,15 @@ public static class LauncherCore
         var sb = new StringBuilder();
         sb.Append("-Xmx").Append(mem).Append(" -Xms512M");
 
+        // Yggdrasil：注入 authlib-injector（位置在 -Xms 之后、-Djava.library.path 之前）
+        if (AppConfig.ActiveIsYgg)
+        {
+            var api = AppConfig.Active.YggAuthserver;
+            var jar = Yggdrasil.InjectorJarPath;
+            if (!string.IsNullOrWhiteSpace(api) && File.Exists(jar))
+                sb.Append(" -javaagent:\"").Append(jar).Append("\"=").Append(api);
+        }
+
         // 额外 JVM 参数：进 -cp 之前
         if (!string.IsNullOrWhiteSpace(AppConfig.JvmExtra))
             sb.Append(' ').Append(AppConfig.JvmExtra.Trim());
@@ -148,7 +157,9 @@ public static class LauncherCore
 
         if (session != null)
         {
-            sb.Append(" --accessToken ").Append(session.McToken);
+            // Yggdrasil 尚未登录时 token 为空，用 0 占位（外置登录靠 authlib-injector 注入）
+            var token = string.IsNullOrWhiteSpace(session.McToken) ? "0" : session.McToken;
+            sb.Append(" --accessToken ").Append(token);
             sb.Append(" --userType msa");
             sb.Append(" --userProperties {}");
         }
@@ -165,6 +176,43 @@ public static class LauncherCore
             sb.Append(' ').Append(AppConfig.GameExtra.Trim());
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// 开发者工具：当前配置档的完整启动命令行预览（java + 参数），
+    /// accessToken 一律打码。
+    /// </summary>
+    public static string PreviewArgs()
+    {
+        McSession? session = null;
+        var p = AppConfig.Active;
+
+        if (AppConfig.ActiveIsMsa)
+        {
+            session = new McSession
+            {
+                McToken = p.AccessToken,
+                Uuid = p.Uuid,
+                Name = string.IsNullOrWhiteSpace(AppConfig.MsaName) ? p.User : AppConfig.MsaName,
+                Expires = p.Expires
+            };
+        }
+        else if (AppConfig.ActiveIsYgg)
+        {
+            var yggName = !string.IsNullOrWhiteSpace(p.YggUser) ? p.YggUser : p.User;
+            session = new McSession
+            {
+                McToken = p.YggAccessToken,
+                Uuid = !string.IsNullOrWhiteSpace(p.YggUuid) ? p.YggUuid : McHelper.OfflineUuid(yggName),
+                Name = yggName
+            };
+        }
+
+        var args = BuildArgs(AppConfig.Ver, AppConfig.User, AppConfig.Mem, session);
+        if (string.IsNullOrEmpty(args))
+            return "(构建失败：version.json 或 classpath 有问题)";
+
+        return GetJava() + " " + MaskArgs(args);
     }
 
     /// <summary>
@@ -186,18 +234,46 @@ public static class LauncherCore
             return "找不到 java.exe，请在「设置」页指定 Java 路径或检查 JAVA_HOME";
 
         // 正版：token 过期则用 refresh_token 静默续期；未登录 / 续期失败抛 AuthException
+        // 第三方（Yggdrasil）：直接用配置档里的外置会话，启动靠 authlib-injector 注入
         McSession? session = null;
         if (AppConfig.ActiveIsMsa)
             session = await Auth.EnsureSessionAsync(onOutput, CancellationToken.None).ConfigureAwait(false);
+        else if (AppConfig.ActiveIsYgg)
+        {
+            var yp = AppConfig.Active;
+            var yggName = !string.IsNullOrWhiteSpace(yp.YggUser) ? yp.YggUser : user;
+            session = new McSession
+            {
+                McToken = yp.YggAccessToken,
+                Uuid = !string.IsNullOrWhiteSpace(yp.YggUuid)
+                    ? yp.YggUuid
+                    : McHelper.OfflineUuid(yggName),
+                Name = yggName
+            };
+        }
 
         var args = BuildArgs(ver, user, mem, session);
         if (string.IsNullOrEmpty(args))
             return "构建启动参数失败：classpath 或 version.json 有问题";
 
+        // Yggdrasil：authlib-injector 缺失时明确提示（未注入则进不了外置服务器）
+        string? yggWarn = null;
+        if (AppConfig.ActiveIsYgg)
+        {
+            if (string.IsNullOrWhiteSpace(AppConfig.Active.YggAuthserver))
+                yggWarn = "未填写 Yggdrasil 服务端地址，未注入 authlib-injector";
+            else if (!File.Exists(Yggdrasil.InjectorJarPath))
+                yggWarn = $"authlib-injector.jar 缺失（应位于 {Yggdrasil.InjectorJarPath}），本次未注入";
+        }
+
+        RememberSecrets(session);
+
         var logPath = OpenLogFile();
         WriteLog($"=== 启动 {ver} / {user} / -Xmx{mem} ===");
         WriteLog("java: " + java);
-        WriteLog("args: " + args);
+        WriteLog("args: " + MaskArgs(args));
+        if (yggWarn is not null)
+            WriteLog("warn: " + yggWarn);
 
         Process proc;
         try
@@ -220,8 +296,13 @@ public static class LauncherCore
 
         HookGameLog(proc, onOutput);
 
-        var mode = session != null ? "正版" : "离线";
+        var mode = AppConfig.ActiveIsYgg ? "第三方"
+            : session != null ? "正版"
+            : "离线";
         var msg = $"已启动 Minecraft（{mode} / {session?.Name ?? user} / -Xmx{mem} / {AppConfig.Src}）\n日志：{logPath}";
+
+        if (yggWarn is not null)
+            msg += "\n" + yggWarn;
 
         // Java 版本提示（仅提示不强制）
         var ver121 = JavaScan.VersionHint(ver, JavaScan.ProbeVersion(java));
@@ -271,6 +352,7 @@ public static class LauncherCore
 
     private static void WriteLog(string line)
     {
+        line = Scrub(line);
         lock (LogGate)
         {
             try
@@ -284,16 +366,72 @@ public static class LauncherCore
         }
     }
 
+    // ================= 敏感值清洗 =================
+    /// <summary>本次启动需要在日志 / 状态栏里抹掉的完整 token 列表。</summary>
+    private static readonly List<string> ScrubList = new();
+
+    /// <summary>登记本次启动涉及的 token（游戏进程输出可能回显它们，如 Realms 报错）。</summary>
+    private static void RememberSecrets(McSession? session)
+    {
+        void Add(string? s)
+        {
+            if (!string.IsNullOrWhiteSpace(s) && s!.Length > 4 && !ScrubList.Contains(s))
+                ScrubList.Add(s);
+        }
+
+        Add(session?.McToken);
+        Add(AppConfig.MsaAccessToken);
+        Add(AppConfig.MsaRefreshToken);
+        Add(AppConfig.Active.AccessToken);
+        Add(AppConfig.Active.RefreshToken);
+        Add(AppConfig.Active.YggAccessToken);
+        Add(AppConfig.Active.YggClientToken);
+    }
+
+    /// <summary>把行内出现的完整 token 替换为打码形式（前4后4）。</summary>
+    private static string Scrub(string line)
+    {
+        if (ScrubList.Count == 0 || line.Length == 0)
+            return line;
+
+        foreach (var s in ScrubList)
+        {
+            if (line.Contains(s, StringComparison.Ordinal))
+                line = line.Replace(s, Secret.Mask(s));
+        }
+
+        return line;
+    }
+
+    /// <summary>把命令行 / 日志行里的 --accessToken 值打码（保留前4后4），杜绝完整 token 落盘。</summary>
+    private static string MaskArgs(string args)
+    {
+        const string marker = "--accessToken ";
+        var idx = args.IndexOf(marker, StringComparison.Ordinal);
+        if (idx < 0)
+            return args;
+
+        var start = idx + marker.Length;
+        var end = args.IndexOf(' ', start);
+        var token = end < 0 ? args[start..] : args[start..end];
+        var masked = Secret.Mask(token);
+
+        return end < 0
+            ? args[..start] + masked
+            : args[..start] + masked + args[end..];
+    }
+
     private static void HookGameLog(Process p, Action<string>? onOutput)
     {
         void Handle(string? line)
         {
             if (line is null)
                 return;
-            WriteLog(line);
+            var safe = Scrub(MaskArgs(line));
+            WriteLog(safe);
             try
             {
-                onOutput?.Invoke(line);
+                onOutput?.Invoke(safe);
             }
             catch
             {
