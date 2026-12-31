@@ -14,4 +14,9 @@
     <PackageReference Include="WPF-UI" Version="4.3.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 赞助激活码白名单：随程序分发到 exe 同目录，启动器运行时读取 -->
+    <None Update="sponsor_hashes.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -1,0 +1,11 @@
+# McLauncherWpf 赞助激活码白名单
+# 格式：每行一个激活码的 SHA-256（64 位十六进制，大小写不敏感）；空行与 # 开头的注释行忽略。
+#
+# 如何追加真实订单哈希：
+#   1. 在仓库外工具 SponsorKeyGen（D:\WINMISN\Project1111\SponsorKeyGen）所在机器设置环境变量
+#      MCLAUNCHER_SPONSOR_SALT（私密盐，不写死、不入库、不提交）；
+#   2. 运行 SponsorKeyGen 输入邮箱与订单号，得到 KEY: <激活码> 与 HASH: <64 位 hex>；
+#   3. 把 HASH 行的 64 位 hex 追加到本文件（一行一个），重新构建后自动复制到 exe 同目录。
+#
+# 示例格式（占位符，非真实哈希）：
+# <64 位小写十六进制 SHA-256>
