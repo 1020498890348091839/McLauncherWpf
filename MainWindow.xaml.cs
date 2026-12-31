@@ -60,6 +60,30 @@ public partial class MainWindow : FluentWindow
     }
 
     // ================= 页面切换 =================
+    /// <summary>按 tag 切换左侧导航（开发者工具入口等跨页跳转用）。</summary>
+    internal static void NavigateTo(string tag)
+    {
+        if (Application.Current?.MainWindow is not MainWindow w || w.Nav is null)
+            return;
+
+        for (var i = 0; i < w.Nav.Items.Count; i++)
+        {
+            if (w.Nav.Items[i] is ListBoxItem item && Equals(item.Tag, tag))
+            {
+                w.Nav.SelectedIndex = i;
+                return;
+            }
+        }
+    }
+
+    /// <summary>跳到设置页并展开开发者面板（关于页版本号连点 5 次）。</summary>
+    internal static void OpenDevTools()
+    {
+        NavigateTo("settings");
+        if (Application.Current?.MainWindow is MainWindow w)
+            w._settings?.ShowDevPanel();
+    }
+
     private void OnNavChanged(object sender, SelectionChangedEventArgs e)
     {
         if (Host is null)
@@ -163,6 +187,87 @@ public partial class MainWindow : FluentWindow
             RootGrid.SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
         else
             RootGrid.Background = null;
+    }
+
+    // ================= Yggdrasil 注入卡片拖拽 =================
+    private const string YggDropPrefix = "authlib-injector:yggdrasil-server:";
+
+    private void OnWindowDragOver(object sender, DragEventArgs e)
+    {
+        try
+        {
+            var has = e.Data.GetDataPresent(DataFormats.Text) ||
+                      e.Data.GetDataPresent("String");
+            e.Effects = has ? DragDropEffects.Copy : DragDropEffects.None;
+        }
+        catch
+        {
+            e.Effects = DragDropEffects.None;
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnWindowDrop(object sender, DragEventArgs e)
+    {
+        try
+        {
+            string? text = null;
+            if (e.Data.GetDataPresent(DataFormats.Text))
+                text = e.Data.GetData(DataFormats.Text) as string;
+            if (string.IsNullOrWhiteSpace(text) && e.Data.GetDataPresent("String"))
+                text = e.Data.GetData("String") as string;
+
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+
+            var t = text.Trim();
+            if (!t.StartsWith(YggDropPrefix, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var api = t[YggDropPrefix.Length..].Trim();
+            if (api.Length == 0)
+                return;
+
+            // 管理员运行时 UIPI 可能拦住拖拽，提示用户可手动填写
+            var hint = IsRunAsAdmin()
+                ? "\n\n注意：当前以管理员身份运行，拖拽可能被系统拦截；若拖不进来，请在「启动」页第三方(Yggdrasil)面板手动填写。"
+                : string.Empty;
+
+            var r = System.Windows.MessageBox.Show(this,
+                $"检测到 Yggdrasil 服务端地址：\n\n{api}\n\n" +
+                $"是否填入当前配置档的服务端（authserver）字段？{hint}",
+                "导入 Yggdrasil 服务端",
+                System.Windows.MessageBoxButton.OKCancel, MessageBoxImage.Question);
+
+            if (r != System.Windows.MessageBoxResult.OK)
+                return;
+
+            var p = AppConfig.Active;
+            p.YggAuthserver = api;
+            AppConfig.Save();
+            _home?.ApplyYggServer(api);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(this, "导入失败：" + ex.Message, "McLauncher",
+                System.Windows.MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    /// <summary>是否以管理员权限运行（UIPI 会拦截跨完整性级别的拖拽）。</summary>
+    internal static bool IsRunAsAdmin()
+    {
+        try
+        {
+            using var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+            return new System.Security.Principal.WindowsPrincipal(id)
+                .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     // ================= 标题栏 =================

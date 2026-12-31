@@ -27,6 +27,28 @@ public sealed class ProfileCfg
 
     /// <summary>AccessToken 过期时间（Unix 秒）。</summary>
     public long Expires { get; set; }
+
+    // ===== Yggdrasil 外置登录（第三方皮肤站） =====
+
+    /// <summary>authserver API 地址，如 https://littleskin.cn/api/yggdrasil。</summary>
+    [JsonPropertyName("yggAuthserver")]
+    public string YggAuthserver { get; set; } = "";
+
+    /// <summary>外置账号（皮肤站昵称 / 档案名）。</summary>
+    [JsonPropertyName("yggUser")]
+    public string YggUser { get; set; } = "";
+
+    /// <summary>外置档案 id（去横线小写）。</summary>
+    [JsonPropertyName("yggUuid")]
+    public string YggUuid { get; set; } = "";
+
+    /// <summary>Yggdrasil accessToken（保存时 DPAPI 加密，读取时解密）。</summary>
+    [JsonPropertyName("ygg_access_token")]
+    public string YggAccessToken { get; set; } = "";
+
+    /// <summary>Yggdrasil clientToken（保存时 DPAPI 加密）。</summary>
+    [JsonPropertyName("ygg_client_token")]
+    public string YggClientToken { get; set; } = "";
 }
 
 /// <summary>
@@ -54,6 +76,9 @@ public static class AppConfig
     public static string JvmExtra = string.Empty;
     public static string GameExtra = string.Empty;
 
+    // ===== 自建服务端 API（空 = 走现有本地 / GitHub 逻辑） =====
+    public static string ApiBaseUrl = string.Empty;
+
     // ===== Microsoft 正版登录 =====
     public static string MsClientId = string.Empty;
     public static string MsaAccessToken = string.Empty;
@@ -64,7 +89,12 @@ public static class AppConfig
 
     // ===== 赞助 =====
     public static bool Sponsor;
+
+    /// <summary>旧版明文字段：保留兼容读取，新激活流程不再写入激活码明文。</summary>
     public static string SponsorCode = string.Empty;
+
+    /// <summary>已激活激活码的 SHA-256（内存为 hex；写入 config.json 时 DPAPI 加密为 dpapi: 前缀）。</summary>
+    public static string SponsorHash = string.Empty;
 
     // ===== 主题 =====
     /// <summary>强调色预设名：""(系统) / Blue / Purple / Green / Orange / Pink。</summary>
@@ -100,6 +130,10 @@ public static class AppConfig
     /// <summary>当前配置档是否为正版登录。</summary>
     public static bool ActiveIsMsa =>
         string.Equals(Active.Type, "msa", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>当前配置档是否为第三方皮肤站（Yggdrasil）登录。</summary>
+    public static bool ActiveIsYgg =>
+        string.Equals(Active.Type, "yggdrasil", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>赞助前最多 2 个配置档。</summary>
     public static int MaxProfiles => Sponsor ? int.MaxValue : 2;
@@ -164,16 +198,22 @@ public static class AppConfig
             DownloadLimitKB = Math.Max(0, c.DownloadLimitKB);
             JvmExtra = c.JvmExtra ?? string.Empty;
             GameExtra = c.GameExtra ?? string.Empty;
+            ApiBaseUrl = c.ApiBaseUrl ?? string.Empty;
 
             MsClientId = c.MsClientId ?? string.Empty;
-            MsaAccessToken = c.MsaAccessToken ?? string.Empty;
-            MsaRefreshToken = c.MsaRefreshToken ?? string.Empty;
+            // token：DPAPI 解密；解密失败按未登录处理并清空
+            MsaAccessToken = Secret.Open(c.MsaAccessToken);
+            MsaRefreshToken = Secret.Open(c.MsaRefreshToken);
             MsaUuid = c.MsaUuid ?? string.Empty;
             MsaName = c.MsaName ?? string.Empty;
-            MsaExpires = c.MsaExpires;
+            MsaExpires = c.MsaAccessToken is { Length: > 0 } && MsaAccessToken.Length == 0
+                ? 0
+                : c.MsaExpires;
 
             Sponsor = c.Sponsor;
             SponsorCode = c.SponsorCode ?? string.Empty;
+            // 激活码哈希：DPAPI 解密；失败按未激活哈希处理（sponsor 布尔值仍按配置读取）
+            SponsorHash = Secret.Open(c.SponsorHash);
 
             if (c.Theme != null)
             {
@@ -211,6 +251,15 @@ public static class AppConfig
                 ActiveProfile = Math.Clamp(c.ActiveProfile, 0, Profiles.Count - 1);
             }
 
+            // token：DPAPI 解密（顶层 + 配置档）；失败按未登录处理并清空
+            foreach (var p in Profiles)
+            {
+                p.AccessToken = Secret.Open(p.AccessToken);
+                p.RefreshToken = Secret.Open(p.RefreshToken);
+                p.YggAccessToken = Secret.Open(p.YggAccessToken);
+                p.YggClientToken = Secret.Open(p.YggClientToken);
+            }
+
             // 激活档镜像到顶层，旧控件读到的就是当前档
             SyncTopFromProfile();
         }
@@ -241,21 +290,23 @@ public static class AppConfig
                 DownloadLimitKB = DownloadLimitKB,
                 JvmExtra = JvmExtra,
                 GameExtra = GameExtra,
+                ApiBaseUrl = ApiBaseUrl,
                 MsClientId = MsClientId,
-                MsaAccessToken = MsaAccessToken,
-                MsaRefreshToken = MsaRefreshToken,
+                MsaAccessToken = Secret.Protect(MsaAccessToken),
+                MsaRefreshToken = Secret.Protect(MsaRefreshToken),
                 MsaUuid = MsaUuid,
                 MsaName = MsaName,
                 MsaExpires = MsaExpires,
                 Sponsor = Sponsor,
                 SponsorCode = SponsorCode,
+                SponsorHash = Secret.Protect(SponsorHash),
                 Theme = new ThemeCfg
                 {
                     Accent = ThemeAccent,
                     Backdrop = ThemeBackdrop,
                     BgImage = ThemeBgImage
                 },
-                Profiles = Profiles,
+                Profiles = Profiles.Select(CloneForSave).ToList(),
                 ActiveProfile = ActiveProfile
             };
 
@@ -267,6 +318,29 @@ public static class AppConfig
             /* 写失败不阻断启动 */
         }
     }
+
+    /// <summary>
+    /// 落盘用的配置档副本：Yggdrasil token 在这里 DPAPI 加密，
+    /// 内存中的 <see cref="Profiles"/> 保持明文供运行时使用。
+    /// </summary>
+    private static ProfileCfg CloneForSave(ProfileCfg p) => new()
+    {
+        Name = p.Name,
+        User = p.User,
+        Ver = p.Ver,
+        Mem = p.Mem,
+        Src = p.Src,
+        Type = p.Type,
+        Uuid = p.Uuid,
+        AccessToken = Secret.Protect(p.AccessToken),
+        RefreshToken = Secret.Protect(p.RefreshToken),
+        Expires = p.Expires,
+        YggAuthserver = p.YggAuthserver,
+        YggUser = p.YggUser,
+        YggUuid = p.YggUuid,
+        YggAccessToken = Secret.Protect(p.YggAccessToken),
+        YggClientToken = Secret.Protect(p.YggClientToken)
+    };
 
     private sealed class ThemeCfg
     {
@@ -307,6 +381,9 @@ public static class AppConfig
         [JsonPropertyName("gameExtra")]
         public string GameExtra { get; set; } = "";
 
+        [JsonPropertyName("apiBaseUrl")]
+        public string ApiBaseUrl { get; set; } = "";
+
         [JsonPropertyName("msClientId")]
         public string MsClientId { get; set; } = "";
 
@@ -328,8 +405,13 @@ public static class AppConfig
         [JsonPropertyName("sponsor")]
         public bool Sponsor { get; set; }
 
+        /// <summary>旧版明文激活码键：仅为兼容历史配置保留，新激活不再写入。</summary>
         [JsonPropertyName("sponsorCode")]
         public string SponsorCode { get; set; } = "";
+
+        /// <summary>激活成功时写入的激活码 SHA-256（Secret.Protect 加密，含 dpapi: 前缀）。</summary>
+        [JsonPropertyName("sponsorHash")]
+        public string SponsorHash { get; set; } = "";
 
         [JsonPropertyName("theme")]
         public ThemeCfg? Theme { get; set; }

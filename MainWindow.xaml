@@ -10,6 +10,9 @@
     WindowBackdropType="Mica"
     WindowCornerPreference="Round"
     WindowStartupLocation="CenterScreen"
+    AllowDrop="True"
+    DragOver="OnWindowDragOver"
+    Drop="OnWindowDrop"
     StateChanged="OnStateChanged"
     Closing="OnWindowClosing">
 

@@ -20,6 +20,34 @@ internal static class McHelper
     /// <summary>当前游戏目录。必须是属性而不是 const，设置页才能改。</summary>
     public static string McDir { get; set; } = DefaultMcDir;
 
+    /// <summary>
+    /// 本机标识（服务端 /verify 用）：机器名 + 用户名的 SHA256 前 32 位 hex。
+    /// 不含硬件序列号等隐私信息，同一台机器同一用户恒定。
+    /// </summary>
+    public static string MachineId
+    {
+        get
+        {
+            if (_machineId is not null)
+                return _machineId;
+
+            try
+            {
+                var raw = Environment.MachineName + "/" + Environment.UserName;
+                var hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
+                _machineId = Convert.ToHexString(hash)[..32].ToLowerInvariant();
+            }
+            catch
+            {
+                _machineId = "unknown";
+            }
+
+            return _machineId;
+        }
+    }
+
+    private static string? _machineId;
+
     /// <summary>默认并发度（配置缺省时使用）。</summary>
     public const int DefaultConcurrency = 16;
 
@@ -36,9 +64,22 @@ internal static class McHelper
     /// </summary>
     public static readonly HttpClient Http = CreateClient();
 
+    /// <summary>
+    /// 自建服务端 API 专用客户端：10 秒超时 + 同样带 User-Agent；
+    /// 用于激活码 /verify 与更新检查 /latest，失败快速回退。
+    /// </summary>
+    public static readonly HttpClient Http10 = CreateClient10();
+
     private static HttpClient CreateClient()
     {
         var c = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("McLauncher/1.0 (Windows; .NET)");
+        return c;
+    }
+
+    private static HttpClient CreateClient10()
+    {
+        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         c.DefaultRequestHeaders.UserAgent.ParseAdd("McLauncher/1.0 (Windows; .NET)");
         return c;
     }

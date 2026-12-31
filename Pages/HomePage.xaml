@@ -85,8 +85,9 @@
           <TextBlock Grid.Column="0" Text="登录方式" Style="{StaticResource FieldLabel}"/>
           <ComboBox x:Name="CmbAuth" Grid.Column="1" Margin="0,0,10,0" MinWidth="104"
                     VerticalAlignment="Center" SelectionChanged="OnAuthChanged"
-                    ToolTip="离线：本地生成 UUID；正版：Microsoft 设备码登录">
+                    ToolTip="离线：本地生成 UUID；正版：Microsoft 设备码登录；第三方：Yggdrasil 皮肤站">
             <ComboBoxItem Content="离线"/><ComboBoxItem Content="正版"/>
+            <ComboBoxItem Content="第三方(Yggdrasil)"/>
           </ComboBox>
           <ui:Button Grid.Column="2" x:Name="BtnLogin" Content="正版登录"
                      VerticalAlignment="Center" Click="OnLoginClick"/>
@@ -123,6 +124,57 @@
                      Style="{StaticResource SecondaryText}"/>
           <ui:Button x:Name="BtnCancelDevice" Content="取消登录" Margin="0,10,0,0"
                      HorizontalAlignment="Left" Click="OnCancelDevice"/>
+        </StackPanel>
+      </ui:Card>
+
+      <!-- 第三方皮肤站（Yggdrasil）登录面板 -->
+      <ui:Card x:Name="GrpYgg" Padding="16" Margin="0,12,0,0" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock Text="第三方皮肤站登录（Yggdrasil）" Style="{StaticResource SectionTitle}"/>
+
+          <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="60"/>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="服务端" Style="{StaticResource FieldLabel}"
+                       VerticalAlignment="Center"/>
+            <TextBox x:Name="TxtYggServer" Grid.Column="1" Margin="8,0,8,0"
+                     VerticalAlignment="Center" LostFocus="OnYggChanged"
+                     ToolTip="可只填域名（如 littleskin.cn）自动补全并探测 API 地址，或直接填完整地址"/>
+            <ui:Button Grid.Column="2" x:Name="BtnYggPreset" Content="LittleSkin"
+                       Click="OnYggPreset" VerticalAlignment="Center"
+                       ToolTip="填入 LittleSkin 预设地址"/>
+          </Grid>
+
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="60"/>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="60"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="账号" Style="{StaticResource FieldLabel}"
+                       VerticalAlignment="Center"/>
+            <TextBox x:Name="TxtYggUser" Grid.Column="1" Margin="8,0,12,0"
+                     VerticalAlignment="Center" LostFocus="OnYggChanged"/>
+            <TextBlock Grid.Column="2" Text="密码" Style="{StaticResource FieldLabel}"
+                       VerticalAlignment="Center"/>
+            <PasswordBox x:Name="TxtYggPass" Grid.Column="3" Margin="8,0,0,0"
+                         VerticalAlignment="Center"/>
+          </Grid>
+
+          <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+            <ui:Button x:Name="BtnYggLogin" Content="登录" Padding="18,9"
+                       CornerRadius="8" Click="OnYggLogin"/>
+            <TextBlock x:Name="TxtYggStatus" Text="" Margin="12,0,0,0"
+                       VerticalAlignment="Center" Style="{StaticResource SecondaryText}"/>
+          </StackPanel>
+
+          <TextBlock x:Name="TxtYggHint" Margin="0,8,0,0"
+                     Style="{StaticResource SecondaryText}"
+                     Text="登录成功会自动下载 authlib-injector 到 .minecraft/libraries/authlib-injector/，启动时自动注入 -javaagent；也可把皮肤站的注入卡片拖到窗口导入服务端地址。"/>
         </StackPanel>
       </ui:Card>
 

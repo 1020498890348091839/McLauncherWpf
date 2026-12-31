@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="clr-namespace:McLauncherWpf"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
-  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+  <ScrollViewer x:Name="ScrlSettings" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="24,20,24,24">
 
       <TextBlock Text="设置" Style="{StaticResource PageTitle}"/>
@@ -82,10 +82,11 @@
           <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,4,0,12">
             <ComboBox x:Name="CmbAuth" MinWidth="110" VerticalAlignment="Center"
                       SelectionChanged="OnAuthOption"
-                      ToolTip="作用于当前激活的配置档；正版登录在启动页完成">
+                      ToolTip="作用于当前激活的配置档；正版 / 第三方登录在启动页完成">
               <ComboBoxItem Content="离线"/><ComboBoxItem Content="正版"/>
+              <ComboBoxItem Content="第三方(Yggdrasil)"/>
             </ComboBox>
-            <TextBlock Text="正版登录请到「启动」页点「正版登录」" Margin="12,0,0,0"
+            <TextBlock Text="正版 / 第三方登录请到「启动」页完成" Margin="12,0,0,0"
                        VerticalAlignment="Center" Style="{StaticResource SecondaryText}"/>
           </StackPanel>
 
@@ -151,6 +152,29 @@
           <TextBox x:Name="TxtGameExtra" Grid.Row="1" Grid.Column="1" Margin="0,0,0,4"
                    LostFocus="OnPathChanged"
                    ToolTip="追加在游戏参数末尾，例如 --demo"/>
+        </Grid>
+      </ui:Card>
+
+      <!-- 自建服务端 API（可选） -->
+      <ui:Card Padding="16" Margin="0,12,0,0">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="服务端 API" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="TxtApiBase" Grid.Row="0" Grid.Column="1" Margin="0,6,0,8"
+                   LostFocus="OnPathChanged"
+                   ToolTip="自建服务端根地址，如 http://1.2.3.4:8080/api；留空 = 使用内置本地白名单与 GitHub 更新检查"/>
+
+          <TextBlock Grid.Row="1" Grid.Column="1"
+                     Text="可选：填了就优先请求 {api}/verify 激活、{api}/latest 检查更新，失败自动回退本地逻辑。NAT 环境需映射高位端口并允许出站访问。"
+                     Style="{StaticResource SecondaryText}" Margin="0,0,0,4"/>
         </Grid>
       </ui:Card>
 
@@ -223,6 +247,56 @@
           <ui:Button x:Name="BtnBgClear" Grid.Row="3" Grid.Column="3" Content="清除" Margin="0,0,0,4"
                      VerticalAlignment="Center" Click="OnBgClear"/>
         </Grid>
+      </ui:Card>
+
+      <!-- 开发者工具（仅开发者模式可见） -->
+      <ui:Card x:Name="GrpDev" Padding="16" Margin="0,12,0,0" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock Text="开发者工具（Dev）" Style="{StaticResource SectionTitle}"/>
+          <TextBlock x:Name="TxtDevReason" Margin="0,6,0,0" Style="{StaticResource SecondaryText}"/>
+
+          <TextBlock Text="config 摘要（敏感值已打码）" Margin="0,10,0,4"
+                     FontWeight="SemiBold" Style="{StaticResource BodyText}"/>
+          <TextBox x:Name="TxtDevSummary" IsReadOnly="True" Height="110"
+                   TextWrapping="NoWrap" AcceptsReturn="True"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                   FontFamily="Consolas" FontSize="12"/>
+
+          <TextBlock Text="启动参数预览（token 已打码）" Margin="0,10,0,4"
+                     FontWeight="SemiBold" Style="{StaticResource BodyText}"/>
+          <TextBox x:Name="TxtDevArgs" IsReadOnly="True" Height="72"
+                   TextWrapping="NoWrap" AcceptsReturn="True"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                   FontFamily="Consolas" FontSize="12"/>
+
+          <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+            <ui:Button Content="检查更新" Padding="14,8" CornerRadius="8" Click="OnDevCheckUpdate"/>
+            <ui:Button Content="重新拉清单" Margin="8,0,0,0" Padding="14,8" CornerRadius="8"
+                       Click="OnDevManifest"/>
+            <ui:Button Content="测速" Margin="8,0,0,0" Padding="14,8" CornerRadius="8"
+                       Click="OnDevSpeed"/>
+            <ui:Button Content="扫描 Java" Margin="8,0,0,0" Padding="14,8" CornerRadius="8"
+                       Click="OnDevScanJava"/>
+            <ui:Button Content="列出配置档" Margin="8,0,0,0" Padding="14,8" CornerRadius="8"
+                       Click="OnDevProfiles"/>
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <ui:Button Content="打开日志目录" Padding="14,8" CornerRadius="8"
+                       Click="OnDevOpenLogs"/>
+            <ui:Button Content="打开 config 目录" Margin="8,0,0,0" Padding="14,8"
+                       CornerRadius="8" Click="OnDevOpenConfig"/>
+            <ui:Button Content="清除下载缓存" Margin="8,0,0,0" Padding="14,8"
+                       CornerRadius="8" Click="OnDevClearCache"
+                       ToolTip="删除 .minecraft 下的 *.tmp 下载残留（仅开发者模式可用）"/>
+          </StackPanel>
+
+          <TextBox x:Name="TxtDevOut" IsReadOnly="True" Height="110" Margin="0,10,0,0"
+                   TextWrapping="NoWrap" AcceptsReturn="True"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                   FontFamily="Consolas" FontSize="12"
+                   Text="dev 操作输出显示在这里（日志写入 .minecraft/logs/dev-*.log）"/>
+        </StackPanel>
       </ui:Card>
 
       <!-- 状态 -->

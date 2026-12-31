@@ -52,10 +52,11 @@ public partial class SettingsPage : PageBase
             TxtClientId.Text = AppConfig.MsClientId;
             TxtJvmExtra.Text = AppConfig.JvmExtra;
             TxtGameExtra.Text = AppConfig.GameExtra;
+            TxtApiBase.Text = AppConfig.ApiBaseUrl;
             TxtLimitKB.Text = AppConfig.DownloadLimitKB.ToString();
             SelectByText(CmbMem, AppConfig.Mem, 1);
             SelectByText(CmbSrc, AppConfig.Src, 1);
-            SelectByText(CmbAuth, AppConfig.ActiveIsMsa ? "正版" : "离线", 0);
+            SelectByText(CmbAuth, AuthModeText(), 0);
 
             if (TglDark.IsChecked != ThemeMgr.Dark)
                 TglDark.IsChecked = ThemeMgr.Dark;
@@ -77,6 +78,20 @@ public partial class SettingsPage : PageBase
             TxtBgImage.Text = AppConfig.ThemeBgImage;
 
             TxtJavaHint.Text = BuildJavaHint();
+
+            // 开发者工具：仅开发者模式可见
+            if (GrpDev is not null)
+            {
+                var dev = DevTools.Enabled;
+                GrpDev.Visibility = dev ? Visibility.Visible : Visibility.Collapsed;
+                if (dev)
+                {
+                    TxtDevReason.Text =
+                        $"启用来源：{DevTools.EnabledReason}　·　dev 日志写入 .minecraft/logs/dev-*.log";
+                    RefreshDevSummary();
+                }
+            }
+
             _loaded = true;
         }
         finally
@@ -85,6 +100,28 @@ public partial class SettingsPage : PageBase
         }
 
         _ = ScanJavaAsync();
+    }
+
+    /// <summary>关于页版本号连点 5 次：跳到设置页并展开 dev 面板。</summary>
+    public void ShowDevPanel()
+    {
+        if (!DevTools.Enabled)
+            return;
+
+        GrpDev.Visibility = Visibility.Visible;
+        TxtDevReason.Text =
+            $"启用来源：{DevTools.EnabledReason}　·　dev 日志写入 .minecraft/logs/dev-*.log";
+        RefreshDevSummary();
+        DevTools.Log("从关于页打开 dev 面板");
+
+        try
+        {
+            ScrlSettings?.ScrollToEnd();
+        }
+        catch
+        {
+            /* 滚动失败不影响 */
+        }
     }
 
     /// <summary>窗口关闭时兜底：把仍停留在输入框里的改动落盘。</summary>
@@ -113,6 +150,7 @@ public partial class SettingsPage : PageBase
         AppConfig.MsClientId = TxtClientId.Text.Trim();
         AppConfig.JvmExtra = TxtJvmExtra.Text.Trim();
         AppConfig.GameExtra = TxtGameExtra.Text.Trim();
+        AppConfig.ApiBaseUrl = TxtApiBase.Text.Trim();
         AppConfig.Mem = (CmbMem.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? AppConfig.Mem;
         AppConfig.Src = (CmbSrc.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? AppConfig.Src;
 
@@ -123,13 +161,27 @@ public partial class SettingsPage : PageBase
             Math.Clamp((int)Math.Round(SldConc.Value), 1, AppConfig.MaxConcurrency);
 
         // 登录方式作用于当前配置档
-        var msa = (CmbAuth.SelectedItem as ComboBoxItem)?.Content?.ToString() == "正版";
-        AppConfig.Active.Type = msa ? "msa" : "offline";
+        AppConfig.Active.Type = AuthModeValue(CmbAuth);
 
         AppConfig.Save();
         if (!quiet)
             SetStatus("设置已保存");
     }
+
+    /// <summary>登录方式下拉 → 配置档 Type（offline / msa / yggdrasil）。</summary>
+    private static string AuthModeValue(ComboBox box) =>
+        (box.SelectedItem as ComboBoxItem)?.Content?.ToString() switch
+        {
+            "正版" => "msa",
+            "第三方(Yggdrasil)" => "yggdrasil",
+            _ => "offline"
+        };
+
+    /// <summary>当前配置档 Type → 登录方式下拉显示文本。</summary>
+    private static string AuthModeText() =>
+        AppConfig.ActiveIsMsa ? "正版"
+        : AppConfig.ActiveIsYgg ? "第三方(Yggdrasil)"
+        : "离线";
 
     private void OnPathChanged(object sender, RoutedEventArgs e)
     {
@@ -145,10 +197,15 @@ public partial class SettingsPage : PageBase
         if (_loading || CmbAuth is null)
             return;
 
-        var msa = (CmbAuth.SelectedItem as ComboBoxItem)?.Content?.ToString() == "正版";
-        AppConfig.Active.Type = msa ? "msa" : "offline";
+        var type = AuthModeValue(CmbAuth);
+        AppConfig.Active.Type = type;
         AppConfig.Save();
-        SetStatus(msa ? "已切换为正版（请到「启动」页完成登录）" : "已切换为离线模式");
+        SetStatus(type switch
+        {
+            "msa" => "已切换为正版（请到「启动」页完成登录）",
+            "yggdrasil" => "已切换为第三方皮肤站 Yggdrasil（请到「启动」页登录）",
+            _ => "已切换为离线模式"
+        });
     }
 
     // ================= 下载并发 / 限速 =================
@@ -512,5 +569,177 @@ public partial class SettingsPage : PageBase
             Persist();
             TxtJavaHint.Text = BuildJavaHint();
         }
+    }
+
+    // ================= 开发者工具 =================
+    /// <summary>非开发者模式时拦截 dev 按钮。</summary>
+    private bool GuardDev()
+    {
+        if (DevTools.Enabled)
+            return true;
+
+        SetStatus("需以开发者模式启动（MCLAUNCHER_DEV=1 / Dev 命名 exe / DEBUG 构建）");
+        return false;
+    }
+
+    private void DevOut(string msg)
+    {
+        TxtDevOut.AppendText($"[{DateTime.Now:HH:mm:ss}] {msg}{Environment.NewLine}");
+        TxtDevOut.ScrollToEnd();
+        DevTools.Log(msg);
+    }
+
+    /// <summary>config 摘要（敏感值 MaskSecret 打码）+ 启动参数预览。</summary>
+    private void RefreshDevSummary()
+    {
+        var p = AppConfig.Active;
+        var sb = new StringBuilder();
+        sb.AppendLine($"时间 {DateTime.Now:yyyy-MM-dd HH:mm:ss}　启用来源 {DevTools.EnabledReason}");
+        sb.AppendLine($"GameDir={McHelper.McDir}");
+        sb.AppendLine("Java=" + (string.IsNullOrWhiteSpace(AppConfig.Java)
+            ? "自动 → " + LauncherCore.GetJava()
+            : AppConfig.Java));
+        sb.AppendLine($"Ver={AppConfig.Ver}　User={AppConfig.User}　Mem={AppConfig.Mem}　Src={AppConfig.Src}");
+        sb.AppendLine($"profile[{AppConfig.ActiveProfile}]={p.Name}　type={p.Type}　uuid={p.Uuid}");
+        sb.AppendLine($"client_id={AppConfig.MsClientId}（公共客户端标识，非密钥，不打码）");
+        sb.AppendLine($"msa_access_token={Secret.MaskSecret(AppConfig.MsaAccessToken)}");
+        sb.AppendLine($"msa_refresh_token={Secret.MaskSecret(AppConfig.MsaRefreshToken)}");
+        sb.AppendLine($"profile.access={Secret.MaskSecret(p.AccessToken)}　refresh={Secret.MaskSecret(p.RefreshToken)}");
+        sb.AppendLine($"ygg.server={p.YggAuthserver}　ygg.user={p.YggUser}");
+        sb.AppendLine($"ygg.access={Secret.MaskSecret(p.YggAccessToken)}　ygg.client={Secret.MaskSecret(p.YggClientToken)}");
+        sb.AppendLine($"sponsor={AppConfig.Sponsor}　sponsorHash={Secret.MaskSecret(AppConfig.SponsorHash)}　sponsorCode(旧键)={Secret.MaskSecret(AppConfig.SponsorCode)}");
+        sb.AppendLine($"apiBaseUrl={(string.IsNullOrWhiteSpace(AppConfig.ApiBaseUrl) ? "(空 = 本地逻辑)" : AppConfig.ApiBaseUrl)}");
+        sb.AppendLine($"machineId={McHelper.MachineId}");
+        sb.AppendLine($"concurrency={AppConfig.DownloadConcurrency}　limitKB={AppConfig.DownloadLimitKB}");
+        TxtDevSummary.Text = sb.ToString().TrimEnd();
+
+        TxtDevArgs.Text = LauncherCore.PreviewArgs();
+        DevTools.Log("刷新 dev 摘要");
+    }
+
+    private async void OnDevCheckUpdate(object sender, RoutedEventArgs e)
+    {
+        if (!GuardDev())
+            return;
+
+        var btn = sender as Button;
+        if (btn is not null)
+            btn.IsEnabled = false;
+
+        try
+        {
+            var (has, tag, err) = await UpdateCheck.CheckAsync();
+            var note = UpdateCheck.Note.Length > 0 ? $"　（{UpdateCheck.Note}）" : string.Empty;
+            var msg = (err.Length > 0
+                ? $"检查更新失败：{err}"
+                : has
+                    ? $"发现新版本 {tag}（当前 {UpdateCheck.CurrentVersion}）"
+                    : $"已是最新版本（{tag}，当前 {UpdateCheck.CurrentVersion}）") + note;
+            DevOut(msg);
+            SetStatus(msg);
+        }
+        finally
+        {
+            if (btn is not null)
+                btn.IsEnabled = true;
+        }
+    }
+
+    private async void OnDevManifest(object sender, RoutedEventArgs e)
+    {
+        if (!GuardDev())
+            return;
+
+        try
+        {
+            var (list, note) = await Manifest.LoadAsync(AppConfig.UseBmcl);
+            DevOut($"重新拉清单：{note}，共 {list.Count} 个版本");
+            SetStatus("已重新拉取版本清单");
+        }
+        catch (Exception ex)
+        {
+            DevOut("拉清单失败：" + ex.Message);
+            SetStatus("拉清单失败：" + ex.Message);
+        }
+    }
+
+    private async void OnDevSpeed(object sender, RoutedEventArgs e)
+    {
+        if (!GuardDev())
+            return;
+
+        async Task<long> TestAsync(string url)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                _ = await McHelper.Http.GetStringAsync(url, cts.Token);
+                sw.Stop();
+                return sw.ElapsedMilliseconds;
+            }
+            catch
+            {
+                return -1;
+            }
+        }
+
+        var official = await TestAsync(McHelper.ManifestUrl);
+        var bmcl = await TestAsync(McHelper.BmclManifestUrl);
+        var msg = $"测速 — Official: {(official < 0 ? "失败" : official + " ms")}" +
+                  $" | BMCLAPI: {(bmcl < 0 ? "失败" : bmcl + " ms")}";
+        DevOut(msg);
+        SetStatus(msg);
+    }
+
+    private void OnDevScanJava(object sender, RoutedEventArgs e)
+    {
+        if (!GuardDev())
+            return;
+
+        DevOut("手动触发 Java 扫描");
+        _ = ScanJavaAsync();
+    }
+
+    private void OnDevProfiles(object sender, RoutedEventArgs e)
+    {
+        if (!GuardDev())
+            return;
+
+        var lines = AppConfig.Profiles.Select((p, i) =>
+            $"{i}{(i == AppConfig.ActiveProfile ? "*" : " ")} {p.Name}　type={p.Type}　ver={p.Ver}" +
+            $"　user={p.User}　msaToken={Secret.MaskSecret(p.AccessToken)}" +
+            $"　yggToken={Secret.MaskSecret(p.YggAccessToken)}");
+
+        DevOut("配置档列表：" + Environment.NewLine + string.Join(Environment.NewLine, lines));
+    }
+
+    private void OnDevOpenLogs(object sender, RoutedEventArgs e)
+    {
+        if (!GuardDev())
+            return;
+
+        var dir = Path.Combine(McHelper.McDir, "logs");
+        DevTools.OpenExplorer(dir);
+        DevOut("打开日志目录：" + dir);
+    }
+
+    private void OnDevOpenConfig(object sender, RoutedEventArgs e)
+    {
+        if (!GuardDev())
+            return;
+
+        DevTools.OpenExplorer(AppConfig.CfgPath);
+        DevOut("打开 config 目录：" + Path.GetDirectoryName(AppConfig.CfgPath));
+    }
+
+    private void OnDevClearCache(object sender, RoutedEventArgs e)
+    {
+        if (!GuardDev())
+            return;
+
+        var n = DevTools.ClearDownloadCache();
+        DevOut($"已清除 {n} 个 *.tmp 下载残留");
+        SetStatus($"已清除 {n} 个下载缓存残留");
     }
 }

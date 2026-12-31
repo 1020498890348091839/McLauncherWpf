@@ -26,6 +26,12 @@ public static class UpdateCheck
 
     public static string LastError = string.Empty;
 
+    /// <summary>最近一次检查的说明（如「服务端失败已回退 GitHub」），供状态栏 / dev 面板展示。</summary>
+    public static string Note = string.Empty;
+
+    /// <summary>最新版本下载 / releases 地址（服务端 url 优先，否则 GitHub releases）。</summary>
+    public static string LatestUrl = RepoUrl + "/releases";
+
     /// <summary>
     /// 当前程序版本（x.y.z）。优先读 AssemblyInformationalVersion（由 csproj &lt;Version&gt; 生成），
     /// 没有时退回 AssemblyVersion（Major.Minor.Build），再没有则视为 1.0.0。
@@ -50,9 +56,61 @@ public static class UpdateCheck
         }
     }
 
-    /// <summary>检查更新。网络 / 解析失败不抛异常，error 字段带原因。</summary>
+    /// <summary>
+    /// 检查更新。apiBaseUrl 非空时先 GET {api}/latest → {tag,url}，
+    /// 失败（网络 / 非 2xx / 非法 JSON）回退 GitHub releases/latest。
+    /// 网络 / 解析失败不抛异常，error 字段带原因，Note 记录回退情况。
+    /// </summary>
     public static async Task<(bool hasUpdate, string tag, string error)> CheckAsync()
     {
+        Note = string.Empty;
+
+        var api = (AppConfig.ApiBaseUrl ?? string.Empty).Trim().TrimEnd('/');
+        if (api.Length > 0)
+        {
+            try
+            {
+                using var resp = await McHelper.Http10.GetAsync(api + "/latest").ConfigureAwait(false);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    using var doc = JsonDocument.Parse(body);
+                    var tag = doc.RootElement.TryGetProperty("tag", out var t)
+                        ? t.GetString() ?? string.Empty
+                        : string.Empty;
+                    var url = doc.RootElement.TryGetProperty("url", out var u) &&
+                              u.ValueKind == JsonValueKind.String
+                        ? u.GetString() ?? string.Empty
+                        : string.Empty;
+
+                    if (tag.Length > 0)
+                    {
+                        Checked = true;
+                        LatestTag = tag;
+                        HasUpdate = IsNewer(tag, CurrentVersion);
+                        LatestUrl = url.Length > 0 ? url : RepoUrl + "/releases";
+                        LastError = string.Empty;
+                        Note = "来源：自建服务端 /latest";
+                        return (HasUpdate, tag, string.Empty);
+                    }
+
+                    Note = "服务端 /latest 缺少 tag，回退 GitHub";
+                }
+                else
+                {
+                    Note = $"服务端 /latest HTTP {(int)resp.StatusCode}，回退 GitHub";
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                Note = "服务端 /latest 超时，回退 GitHub";
+            }
+            catch (Exception ex)
+            {
+                Note = "服务端 /latest 失败（" + ex.Message + "），回退 GitHub";
+            }
+        }
+
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, ApiUrl);
@@ -77,7 +135,11 @@ public static class UpdateCheck
             Checked = true;
             LatestTag = tag;
             HasUpdate = hasUpdate;
+            LatestUrl = RepoUrl + "/releases";
             LastError = string.Empty;
+            if (Note.Length > 0)
+                Note += "；";
+            Note += "来源：GitHub";
             return (hasUpdate, tag, string.Empty);
         }
         catch (Exception ex)
@@ -88,14 +150,16 @@ public static class UpdateCheck
         }
     }
 
-    /// <summary>用系统浏览器打开 releases 页面（只提示，不自动安装）。</summary>
+    /// <summary>用系统浏览器打开最新版本页面（服务端 url 优先，只提示，不自动安装）。</summary>
     public static void OpenReleases()
     {
         try
         {
             Process.Start(new ProcessStartInfo
             {
-                FileName = RepoUrl + "/releases",
+                FileName = string.IsNullOrWhiteSpace(LatestUrl)
+                    ? RepoUrl + "/releases"
+                    : LatestUrl,
                 UseShellExecute = true
             });
         }
